@@ -1,0 +1,27 @@
+namespace PaySignal;
+
+/// <summary>
+/// A first payment landed for a checkout the app started. The only signal that carries who the
+/// purchase is for: later signals identify it by <see cref="PaymentSignal.Refs"/> alone, and the
+/// app looks the rest up in its own records.
+/// </summary>
+/// <param name="Provider">Which provider reported it.</param>
+/// <param name="Refs">The provider's identifiers for the payment.</param>
+/// <param name="Subject">The app's own id for the buyer, as passed to <see cref="CheckoutRequest"/>.</param>
+/// <param name="Plan">The app's own id for what was bought.</param>
+/// <param name="AppData">Every other key/value the app sent with the checkout, returned untouched.</param>
+/// <param name="TermEndsAt">
+/// When the term just paid for ends, as the provider states it. Null for a one-off purchase.
+/// </param>
+/// <param name="EventId">The provider's id for the event, or null when read from a transaction directly.</param>
+/// <param name="OccurredAt">When the provider says it happened, or null on the same terms as <paramref name="EventId"/>.</param>
+public sealed record Purchased(
+    string Provider,
+    PaymentRefs Refs,
+    string Subject,
+    string Plan,
+    IReadOnlyDictionary<string, string> AppData,
+    DateTimeOffset? TermEndsAt = null,
+    string? EventId = null,
+    DateTimeOffset? OccurredAt = null)
+    : PaymentSignal(Provider, Refs, EventId, OccurredAt);

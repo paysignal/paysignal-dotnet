@@ -1,0 +1,45 @@
+using System.Net.Http.Headers;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace PaySignal.Paddle;
+
+/// <summary>Registration for the Paddle provider.</summary>
+public static class PaddleServiceCollectionExtensions
+{
+    /// <summary>
+    /// Adds the Paddle provider and the HTTP client it calls Paddle through.
+    /// </summary>
+    /// <param name="builder">The builder returned by <c>AddPaySignal</c>.</param>
+    /// <param name="section">
+    /// The configuration section holding the settings. Defaults to <c>PaySignal:Paddle</c>; pass
+    /// another for an app that already keeps them elsewhere, such as <c>Paddle</c>.
+    /// </param>
+    /// <returns>The same builder, for chaining.</returns>
+    public static PaySignalBuilder AddPaddle(this PaySignalBuilder builder, IConfiguration? section = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.Services
+            .AddOptions<PaddleOptions>()
+            .Bind(section ?? builder.Configuration.GetSection(PaddleOptions.SectionName));
+
+        // Configured when the client is created, not when it is registered, so the settings are
+        // read after the app has finished building its configuration.
+        builder.Services
+            .AddHttpClient(PaddleProvider.HttpClientName)
+            .ConfigureHttpClient((services, client) =>
+            {
+                var options = services.GetRequiredService<IOptions<PaddleOptions>>().Value;
+
+                client.BaseAddress = new Uri(
+                    string.IsNullOrWhiteSpace(options.ApiUrl) ? PaddleOptions.DefaultApiUrl : options.ApiUrl);
+
+                if (!string.IsNullOrWhiteSpace(options.ApiKey))
+                    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
+            });
+
+        return builder.AddProvider<PaddleProvider>();
+    }
+}

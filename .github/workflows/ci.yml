@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    name: Build & test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The library targets net8.0 so apps on 8 or later can take it; the tests run on 10.
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      - name: Restore
+        run: dotnet restore PaySignal.sln
+
+      - name: Build
+        run: dotnet build PaySignal.sln -c Release --no-restore
+
+      - name: Test
+        run: dotnet test PaySignal.sln -c Release --no-build
+
+      # Proves the package still packs; nothing is published from here.
+      - name: Pack
+        run: dotnet pack src/PaySignal/PaySignal.csproj -c Release --no-build -o nupkg

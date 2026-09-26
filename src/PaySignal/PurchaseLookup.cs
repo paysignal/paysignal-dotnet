@@ -1,0 +1,14 @@
+namespace PaySignal;
+
+/// <summary>
+/// A transaction read directly from the provider, for the fallback where the buyer's return
+/// races the webhook.
+/// </summary>
+/// <param name="IsCompleted">Whether the provider has taken payment.</param>
+/// <param name="Purchase">
+/// What the transaction says it was bought for, exactly as <see cref="Purchased"/> would have
+/// been raised from the webhook — present whenever the transaction carries the checkout's data,
+/// paid or not, so the app can check it belongs to the caller before it says anything about it.
+/// Null for a transaction that did not come from one of the app's checkouts.
+/// </param>
+public sealed record PurchaseLookup(bool IsCompleted, Purchased? Purchase);

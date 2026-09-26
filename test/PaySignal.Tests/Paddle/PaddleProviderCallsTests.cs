@@ -1,0 +1,363 @@
+using System.Net;
+using System.Text.Json;
+using FluentAssertions;
+using PaySignal.Tests.Paddle.TestSupport;
+using PaySignal.Paddle;
+
+namespace PaySignal.Tests.Paddle;
+
+public class PaddleProviderCallsTests
+{
+    private static FakePaddleHttp Replying(HttpStatusCode status, string body) => new(status, body);
+
+    private static FakePaddleHttp OkTransaction() =>
+        Replying(HttpStatusCode.OK, """{"data":{"id":"txn-1"}}""");
+
+    private static CheckoutRequest Checkout(
+        IReadOnlyDictionary<string, string>? appData = null, Uri? returnUrl = null) =>
+        new("pri_pro", "user-123", "professional", appData, returnUrl);
+
+    private static JsonElement BodyOf(FakePaddleHttp.RecordedRequest request) =>
+        JsonDocument.Parse(request.Body!).RootElement;
+
+    // ── CreateCheckoutAsync ───────────────────────────────────────────────────
+
+    [Fact]
+    public async Task checkout_creates_a_transaction_for_the_price()
+    {
+        var http = OkTransaction();
+
+        await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout());
+
+        http.Only.Method.Should().Be(HttpMethod.Post);
+        http.Only.Path.Should().Be("/transactions");
+        var item = BodyOf(http.Only).GetProperty("items")[0];
+        item.GetProperty("price_id").GetString().Should().Be("pri_pro");
+        item.GetProperty("quantity").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task checkout_stamps_the_subject_the_plan_and_the_apps_own_data_into_custom_data()
+    {
+        var http = OkTransaction();
+        var appData = new Dictionary<string, string> { ["account_id"] = "acct-1", ["product_id"] = "lpdf" };
+
+        await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout(appData));
+
+        var customData = BodyOf(http.Only).GetProperty("custom_data");
+        customData.GetProperty("subject").GetString().Should().Be("user-123");
+        customData.GetProperty("plan").GetString().Should().Be("professional");
+        customData.GetProperty("account_id").GetString().Should().Be("acct-1");
+        customData.GetProperty("product_id").GetString().Should().Be("lpdf");
+    }
+
+    [Fact]
+    public async Task checkout_sends_no_key_the_app_did_not_give()
+    {
+        var http = OkTransaction();
+
+        await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout());
+
+        http.Only.Body.Should().NotContain("license_id");
+    }
+
+    [Fact]
+    public async Task checkout_sends_no_customer_because_paddle_ignores_one_sent_at_this_point()
+    {
+        var http = OkTransaction();
+
+        await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout());
+
+        BodyOf(http.Only).TryGetProperty("customer", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task checkout_returns_the_transaction_and_the_url_paddle_supplied()
+    {
+        var http = Replying(HttpStatusCode.OK,
+            """{"data":{"id":"txn-1","checkout":{"url":"https://pay.paddle.test/txn-1"}}}""");
+
+        var session = await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout());
+
+        session.Should().Be(new CheckoutSession("txn-1", "https://pay.paddle.test/txn-1"));
+    }
+
+    // No default payment link on the account: the app reports it rather than redirecting to a
+    // URL built from a host it guessed.
+    [Fact]
+    public async Task checkout_returns_a_null_url_when_paddle_supplied_none()
+    {
+        var session = await PaddleTestHost.Provider(OkTransaction()).CreateCheckoutAsync(Checkout());
+
+        session.CheckoutUrl.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task checkout_sends_the_return_url_as_the_success_url_exactly_as_given()
+    {
+        var http = OkTransaction();
+        var returnUrl = new Uri("https://my.codesense.dev/lpdf/activate");
+
+        await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout(returnUrl: returnUrl));
+
+        BodyOf(http.Only).GetProperty("checkout").GetProperty("settings").GetProperty("success_url")
+            .GetString().Should().Be("https://my.codesense.dev/lpdf/activate");
+    }
+
+    [Fact]
+    public async Task checkout_sends_the_configured_checkout_host_as_the_transactions_checkout_url()
+    {
+        var http = OkTransaction();
+
+        await PaddleTestHost.Provider(http, o => o.CheckoutUrl = "https://checkout.pinner.app")
+            .CreateCheckoutAsync(Checkout());
+
+        BodyOf(http.Only).GetProperty("checkout").GetProperty("url").GetString()
+            .Should().Be("https://checkout.pinner.app");
+    }
+
+    [Fact]
+    public async Task checkout_sends_no_checkout_object_when_there_is_neither_a_host_nor_a_return_url()
+    {
+        var http = OkTransaction();
+
+        await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout());
+
+        BodyOf(http.Only).TryGetProperty("checkout", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("subject")]
+    [InlineData("plan")]
+    public async Task checkout_refuses_app_data_using_a_key_paysignal_stamps_itself(string key)
+    {
+        var http = OkTransaction();
+        var appData = new Dictionary<string, string> { [key] = "spoofed" };
+
+        var create = () => PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout(appData));
+
+        await create.Should().ThrowAsync<ArgumentException>().WithMessage($"*'{key}' is reserved*");
+        http.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task checkout_says_so_when_paddle_is_not_configured()
+    {
+        var http = OkTransaction();
+
+        var create = () => PaddleTestHost.Provider(http, o => o.ApiKey = null).CreateCheckoutAsync(Checkout());
+
+        await create.Should().ThrowAsync<PaySignalException>().WithMessage("*not configured*ApiKey*");
+        http.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task checkout_reports_what_paddle_said_when_it_refuses()
+    {
+        var http = Replying(HttpStatusCode.BadRequest, """{"error":{"code":"invalid_field"}}""");
+
+        var create = () => PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout());
+
+        await create.Should().ThrowAsync<PaySignalException>().WithMessage("*400*invalid_field*");
+    }
+
+    [Fact]
+    public async Task checkout_throws_when_paddle_returns_no_transaction_id()
+    {
+        var http = Replying(HttpStatusCode.OK, """{"data":{}}""");
+
+        var create = () => PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout());
+
+        await create.Should().ThrowAsync<PaySignalException>().WithMessage("*transaction ID*");
+    }
+
+    // ── CreatePortalSessionAsync ──────────────────────────────────────────────
+
+    private const string PortalReply = """{"data":{"urls":{"general":{"overview":"https://paddle.test/p"}}}}""";
+
+    [Fact]
+    public async Task portal_session_returns_the_overview_url()
+    {
+        var http = Replying(HttpStatusCode.OK, PortalReply);
+
+        var url = await PaddleTestHost.Provider(http).CreatePortalSessionAsync(new PortalRequest("ctm_1"));
+
+        url.Should().Be(new Uri("https://paddle.test/p"));
+    }
+
+    [Fact]
+    public async Task portal_session_is_opened_on_the_subscriptions_it_is_given()
+    {
+        var http = Replying(HttpStatusCode.OK, PortalReply);
+
+        await PaddleTestHost.Provider(http).CreatePortalSessionAsync(new PortalRequest("ctm_1", ["sub_1", "sub_2"]));
+
+        http.Only.Method.Should().Be(HttpMethod.Post);
+        http.Only.Path.Should().Be("/customers/ctm_1/portal-sessions");
+        http.Only.Body.Should().Be("""{"subscription_ids":["sub_1","sub_2"]}""");
+    }
+
+    [Fact]
+    public async Task portal_session_without_subscriptions_sends_an_empty_body()
+    {
+        var http = Replying(HttpStatusCode.OK, PortalReply);
+
+        await PaddleTestHost.Provider(http).CreatePortalSessionAsync(new PortalRequest("ctm_1"));
+
+        http.Only.Body.Should().Be("{}");
+    }
+
+    [Fact]
+    public async Task portal_session_escapes_the_customer_id_in_the_path()
+    {
+        var http = Replying(HttpStatusCode.OK, PortalReply);
+
+        await PaddleTestHost.Provider(http).CreatePortalSessionAsync(new PortalRequest("ctm_1/../x"));
+
+        http.Only.Path.Should().Be("/customers/ctm_1%2F..%2Fx/portal-sessions");
+    }
+
+    [Fact]
+    public async Task portal_session_throws_when_paddle_returns_no_url()
+    {
+        var http = Replying(HttpStatusCode.OK, """{"data":{"urls":{}}}""");
+
+        var open = () => PaddleTestHost.Provider(http).CreatePortalSessionAsync(new PortalRequest("ctm_1"));
+
+        await open.Should().ThrowAsync<PaySignalException>().WithMessage("*portal URL*");
+    }
+
+    [Fact]
+    public async Task portal_session_throws_when_paddle_refuses()
+    {
+        var http = Replying(HttpStatusCode.NotFound, """{"error":{"code":"entity_not_found"}}""");
+
+        var open = () => PaddleTestHost.Provider(http).CreatePortalSessionAsync(new PortalRequest("ctm_1"));
+
+        await open.Should().ThrowAsync<PaySignalException>().WithMessage("*404*");
+    }
+
+    // ── GetPurchaseAsync ──────────────────────────────────────────────────────
+
+    private static string Transaction(string status, string customData) => $$"""
+        {
+          "data": {
+            "id": "txn-1",
+            "status": "{{status}}",
+            "subscription_id": "sub-1",
+            "customer_id": "cust-1",
+            "custom_data": {{customData}}
+          }
+        }
+        """;
+
+    private const string OurCustomData =
+        """{"subject":"user-123","plan":"professional","account_id":"acct-1","product_id":"lpdf"}""";
+
+    [Fact]
+    public async Task a_completed_transaction_of_ours_is_read_as_the_purchase_the_webhook_would_raise()
+    {
+        var http = Replying(HttpStatusCode.OK, Transaction("completed", OurCustomData));
+
+        var lookup = await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1");
+
+        lookup.IsCompleted.Should().BeTrue();
+        var purchase = lookup.Purchase.Should().NotBeNull().And.Subject.As<Purchased>();
+        purchase.Subject.Should().Be("user-123");
+        purchase.Plan.Should().Be("professional");
+        purchase.Refs.Should().Be(new PaymentRefs("txn-1", "sub-1", "cust-1"));
+        purchase.AppData["account_id"].Should().Be("acct-1");
+        purchase.EventId.Should().BeNull("it was read, not delivered");
+    }
+
+    [Fact]
+    public async Task a_transaction_still_being_paid_is_reported_as_not_completed_but_still_says_whose_it_is()
+    {
+        // So the app can check it belongs to the caller before saying anything about it.
+        var http = Replying(HttpStatusCode.OK, Transaction("ready", OurCustomData));
+
+        var lookup = await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1");
+
+        lookup.IsCompleted.Should().BeFalse();
+        lookup.Purchase.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task a_transaction_that_did_not_come_from_one_of_the_apps_checkouts_has_no_purchase()
+    {
+        var http = Replying(HttpStatusCode.OK, Transaction("completed", "null"));
+
+        var lookup = await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1");
+
+        lookup.IsCompleted.Should().BeTrue();
+        lookup.Purchase.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task reading_a_transaction_escapes_its_id_in_the_path()
+    {
+        var http = Replying(HttpStatusCode.OK, Transaction("completed", OurCustomData));
+
+        await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1/../secret");
+
+        http.Only.Method.Should().Be(HttpMethod.Get);
+        http.Only.Path.Should().Be("/transactions/txn-1%2F..%2Fsecret");
+    }
+
+    [Fact]
+    public async Task reading_a_transaction_throws_when_paddle_refuses()
+    {
+        var http = Replying(HttpStatusCode.NotFound, """{"error":{"code":"entity_not_found"}}""");
+
+        var read = () => PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1");
+
+        await read.Should().ThrowAsync<PaySignalException>().WithMessage("*404*");
+    }
+
+    // ── CancelSubscriptionAsync ───────────────────────────────────────────────
+
+    [Fact]
+    public async Task cancels_an_active_subscription_with_immediate_effect()
+    {
+        var http = Replying(HttpStatusCode.OK, """{"data":{"id":"sub_1","status":"active"}}""");
+
+        await PaddleTestHost.Provider(http).CancelSubscriptionAsync("sub_1");
+
+        http.Requests.Select(r => (r.Method, r.Path)).Should().Equal(
+            (HttpMethod.Get, "/subscriptions/sub_1"),
+            (HttpMethod.Post, "/subscriptions/sub_1/cancel"));
+        http.Requests[1].Body.Should().Be("""{"effective_from":"immediately"}""");
+    }
+
+    [Fact]
+    public async Task leaves_a_subscription_paddle_has_already_cancelled_alone()
+    {
+        // A redelivered webhook asks again, and Paddle rejects a cancel on a cancelled subscription.
+        var http = Replying(HttpStatusCode.OK, """{"data":{"id":"sub_1","status":"canceled"}}""");
+
+        await PaddleTestHost.Provider(http).CancelSubscriptionAsync("sub_1");
+
+        http.Only.Method.Should().Be(HttpMethod.Get);
+    }
+
+    [Fact]
+    public async Task cancelling_throws_when_paddle_refuses_the_call()
+    {
+        var http = Replying(HttpStatusCode.NotFound, """{"error":{"code":"entity_not_found"}}""");
+
+        var cancel = () => PaddleTestHost.Provider(http).CancelSubscriptionAsync("sub_1");
+
+        await cancel.Should().ThrowAsync<PaySignalException>();
+    }
+
+    [Fact]
+    public async Task cancelling_throws_when_paddle_is_not_configured()
+    {
+        var http = Replying(HttpStatusCode.OK, """{"data":{"status":"active"}}""");
+
+        var cancel = () => PaddleTestHost.Provider(http, o => o.ApiKey = null).CancelSubscriptionAsync("sub_1");
+
+        await cancel.Should().ThrowAsync<PaySignalException>();
+        http.Requests.Should().BeEmpty();
+    }
+}

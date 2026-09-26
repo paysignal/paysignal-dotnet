@@ -1,0 +1,23 @@
+# Build output
+bin/
+obj/
+TestResults/
+nupkg/
+
+# User-specific files
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Editors
+.vs/
+.vscode/
+.idea/
+
+# Claude Code — per-machine permission state
+.claude/settings.local.json
+
+# OS
+.DS_Store
+Thumbs.db
