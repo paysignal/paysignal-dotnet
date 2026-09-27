@@ -23,10 +23,14 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
     /// <param name="path">The path under the API's base address.</param>
     /// <param name="body">The JSON body, or null for none.</param>
     /// <param name="operation">What the call is for, in words, for the error message.</param>
+    /// <param name="permission">
+    /// The API key permission the call needs, such as <c>transaction.write</c>. Named in the error when Paddle
+    /// answers 403, which it does for a valid key that lacks the permission.
+    /// </param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <exception cref="PaySignalException">Paddle is not configured, refused the call, or sent a reply that is not JSON.</exception>
     public async Task<JsonElement> SendAsync(
-        HttpMethod method, string path, JsonNode? body, string operation, CancellationToken cancellationToken)
+        HttpMethod method, string path, JsonNode? body, string operation, string permission, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(options.Value.ApiKey))
         {
@@ -52,9 +56,13 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
                 ? EnvironmentMismatch(options.Value.ApiKey, host)
                 : null;
 
+            var permissionHint = response.StatusCode == HttpStatusCode.Forbidden
+                ? $", which usually means the API key lacks the permission for this call ({permission})"
+                : string.Empty;
+
             throw new PaySignalException(
                 $"Paddle refused to {operation} at {host}{(mismatch is null ? string.Empty : $" ({mismatch})")}: "
-                + $"{(int)response.StatusCode} {response.StatusCode} — {responseBody}");
+                + $"{(int)response.StatusCode} {response.StatusCode}{permissionHint} — {responseBody}");
         }
 
         try

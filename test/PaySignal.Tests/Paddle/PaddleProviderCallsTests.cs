@@ -191,7 +191,8 @@ public class PaddleProviderCallsTests
 
         message.Should().Be(
             "Paddle refused to create a transaction at api.paddle.com "
-            + "(the ApiKey is a sandbox key, but ApiUrl is not the sandbox API): 403 Forbidden — " + Forbidden);
+            + "(the ApiKey is a sandbox key, but ApiUrl is not the sandbox API): 403 Forbidden"
+            + ", which usually means the API key lacks the permission for this call (transaction.write) — " + Forbidden);
         message.Should().NotContain("secretpart", "the message reads the key and never repeats it");
     }
 
@@ -211,6 +212,46 @@ public class PaddleProviderCallsTests
         string host, string apiKey)
     {
         (await RefusalFor(HttpStatusCode.Forbidden, host, apiKey)).Should().NotContain("(the ApiKey");
+    }
+
+    [Theory]
+    [InlineData("create a transaction", "transaction.write")]
+    [InlineData("open a customer portal session", "customer_portal_session.write")]
+    [InlineData("read the transaction", "transaction.read")]
+    [InlineData("read subscription sub_1", "subscription.read")]
+    [InlineData("cancel subscription sub_1", "subscription.write")]
+    public async Task a_forbidden_reply_names_the_permission_the_call_needs(string operation, string permission)
+    {
+        // Cancelling reads the subscription first, so for it the read succeeds and the write is refused.
+        const string host = "https://sandbox-api.paddle.com";
+        const string activeSubscription = """{"data":{"status":"active"}}""";
+        var isCancel = operation.StartsWith("cancel", StringComparison.Ordinal);
+        var http = isCancel
+            ? new FakePaddleHttp(HttpStatusCode.OK, activeSubscription, host, writeStatusCode: HttpStatusCode.Forbidden)
+            : new FakePaddleHttp(HttpStatusCode.Forbidden, Forbidden, host);
+        var provider = PaddleTestHost.Provider(http, o => o.ApiKey = "pdl_sdbx_apikey_x");
+
+        Func<Task> call = operation switch
+        {
+            "create a transaction" => () => provider.CreateCheckoutAsync(Checkout()),
+            "open a customer portal session" => () => provider.CreatePortalSessionAsync(new PortalRequest("ctm_1")),
+            "read the transaction" => () => provider.GetPurchaseAsync("txn-1"),
+            _ => () => provider.CancelSubscriptionAsync("sub_1"),
+        };
+
+        (await call.Should().ThrowAsync<PaySignalException>()).Which.Message.Should().Be(
+            $"Paddle refused to {operation} at sandbox-api.paddle.com: 403 Forbidden"
+            + $", which usually means the API key lacks the permission for this call ({permission}) — "
+            + (isCancel ? activeSubscription : Forbidden));
+    }
+
+    [Fact]
+    public async Task a_refusal_other_than_403_does_not_talk_about_permissions()
+    {
+        (await RefusalFor(HttpStatusCode.Unauthorized, "https://sandbox-api.paddle.com", "pdl_sdbx_apikey_x"))
+            .Should().NotContain("permission");
+        (await RefusalFor(HttpStatusCode.NotFound, "https://sandbox-api.paddle.com", "pdl_sdbx_apikey_x"))
+            .Should().NotContain("permission");
     }
 
     [Fact]

@@ -83,7 +83,7 @@ public sealed class PaddleProvider : IPaymentProvider
             body["checkout"] = checkout;
 
         var data = await _api
-            .SendAsync(HttpMethod.Post, "/transactions", body, "create a transaction", cancellationToken)
+            .SendAsync(HttpMethod.Post, "/transactions", body, "create a transaction", "transaction.write", cancellationToken)
             .ConfigureAwait(false);
 
         var transactionId = data.TextOf("id")
@@ -112,6 +112,7 @@ public sealed class PaddleProvider : IPaymentProvider
                 $"/customers/{Uri.EscapeDataString(request.CustomerId)}/portal-sessions",
                 body,
                 "open a customer portal session",
+                "customer_portal_session.write",
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -134,6 +135,7 @@ public sealed class PaddleProvider : IPaymentProvider
                 $"/transactions/{Uri.EscapeDataString(transactionId)}",
                 body: null,
                 "read the transaction",
+                "transaction.read",
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -152,7 +154,7 @@ public sealed class PaddleProvider : IPaymentProvider
         // Read before cancelling: Paddle rejects a cancel on a subscription it has already
         // cancelled, and a redelivered webhook will ask for exactly that.
         var subscription = await _api
-            .SendAsync(HttpMethod.Get, path, body: null, $"read subscription {subscriptionId}", cancellationToken)
+            .SendAsync(HttpMethod.Get, path, body: null, $"read subscription {subscriptionId}", "subscription.read", cancellationToken)
             .ConfigureAwait(false);
 
         if (subscription.TextOf("status") == "canceled")
@@ -164,6 +166,7 @@ public sealed class PaddleProvider : IPaymentProvider
                 $"{path}/cancel",
                 new JsonObject { ["effective_from"] = "immediately" },
                 $"cancel subscription {subscriptionId}",
+                "subscription.write",
                 cancellationToken)
             .ConfigureAwait(false);
     }

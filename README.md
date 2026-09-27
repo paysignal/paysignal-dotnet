@@ -85,6 +85,21 @@ var session = await paySignal.CreateCheckoutAsync(
 for the sandbox. `AddPaddle(section)` reads the settings from another section for an app that already keeps
 them elsewhere.
 
+### Paddle API key permissions
+
+A Paddle API key carries a permission per entity, and a key without the one a call needs is refused that
+call with a 403 `forbidden` even though the key is valid. PaySignal's calls need:
+
+| Call | Permission |
+|---|---|
+| `CreateCheckoutAsync` | `transaction.write` |
+| `GetPurchaseAsync` | `transaction.read`, which `transaction.write` includes |
+| `CreatePortalSessionAsync` | `customer_portal_session.write` |
+| `CancelSubscriptionAsync` | `subscription.read` and `subscription.write` |
+
+The 403 names the permission the call needed. The keys are made in the dashboard under Developer tools,
+Authentication, one for the sandbox and one for live.
+
 ## Logging
 
 PaySignal logs through `ILogger`, and every webhook delivery leaves at least one line, so a run can be read
@@ -105,8 +120,8 @@ reason is what the first line prints.
 
 The calls the app makes to the provider are not logged: a refusal throws `PaySignalException`, and the app
 decides where that goes. Its message names the host called (`sandbox-api.paddle.com` or `api.paddle.com`),
-Paddle's status and its reply. On a 401 or 403 it also says when the key and the host are for different
-environments (a `pdl_sdbx_` key against the live API, or a live key against the sandbox), which Paddle
+Paddle's status and its reply. On a 403 it names the permission the call needed. On a 401 or 403 it also says when the key and the host are
+for different environments (a `pdl_sdbx_` key against the live API, or a live key against the sandbox), which Paddle
 reports as the same refusal as a key without the permission. It never repeats the key.
 
 ## Build
