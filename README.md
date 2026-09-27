@@ -8,7 +8,7 @@ subscription.
 **It stores nothing.** No event log, no subscription state, no dedupe. The app records what it wants; the
 library logs ids and codes only.
 
-Paddle is supported. Stripe is planned. The browser side is [`@paysignal/ui`](https://github.com/paysignaldev/paysignal-ui).
+Paddle is supported. Stripe is planned. The browser side is [`@paysignal/ui`](https://github.com/paysignal/paysignal-ui).
 
 ## Package
 
@@ -85,6 +85,30 @@ var session = await paySignal.CreateCheckoutAsync(
 for the sandbox. `AddPaddle(section)` reads the settings from another section for an app that already keeps
 them elsewhere.
 
+## Logging
+
+PaySignal logs through `ILogger`, and every webhook delivery leaves at least one line, so a run can be read
+from the log alone. It logs ids and codes: never the body, a signature, an email or an amount.
+
+| Level | Line | When |
+|---|---|---|
+| Information | `paddle webhook accepted, no signal raised: transaction.completed evt_… : why` | The event verified but raises nothing: not an event PaySignal maps, or missing what its signal needs. The line names the event and says which. |
+| Information | `paddle Purchased evt_… txn=… sub=…: MyHandler applied.` | A handler ran without throwing. One line per handler. |
+| Information | `paddle Purchased evt_… txn=… sub=…: no handler is registered for it.` | A signal was raised and the app registered nothing for it. |
+| Error | `paddle Purchased evt_… txn=… sub=…: MyHandler failed.`, with the exception | A handler threw. The webhook answers 500 and Paddle redelivers. |
+| Warning | `Rejected paddle webhook (Mismatch): …` | Verification failed. The reason is `SecretNotConfigured`, `NoSignature`, `Malformed`, `Stale` or `Mismatch`. |
+| Warning | `Webhook addressed to stripe, which is not a registered provider.` | The route named a provider that is not registered. |
+
+`evt_…` is Paddle's event id, the one in its notification log, so a line here matches a delivery there. A
+provider that verifies an event but has nothing to raise returns `WebhookOutcome.Ignored(reason)`, and the
+reason is what the first line prints.
+
+The calls the app makes to the provider are not logged: a refusal throws `PaySignalException`, and the app
+decides where that goes. Its message names the host called (`sandbox-api.paddle.com` or `api.paddle.com`),
+Paddle's status and its reply. On a 401 or 403 it also says when the key and the host are for different
+environments (a `pdl_sdbx_` key against the live API, or a live key against the sandbox), which Paddle
+reports as the same refusal as a key without the permission. It never repeats the key.
+
 ## Build
 
 ```
@@ -100,7 +124,7 @@ provider and is not settled. Not published yet.
 
 The webhook route's status codes, the per-provider signature checks, which events raise which signal, and
 the two JSON shapes `paysignal-ui` expects from the app are specified in `openapi.yaml` in
-`paysignaldev/paysignal-spec`.
+`paysignal/paysignal-spec`.
 
 ## License
 
