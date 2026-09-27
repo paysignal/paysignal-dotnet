@@ -310,6 +310,98 @@ public class PaddleWebhookTests
         outcome.Signal.Should().BeNull();
     }
 
+    // ── Why an event raised nothing ───────────────────────────────────────────
+    // Such an event is acknowledged, so its detail is the only thing that tells the person reading the
+    // log why a purchase they made never reached the app.
+
+    private static async Task<string?> DetailOfIgnored(string body)
+    {
+        var outcome = await PaddleTestHost.WebhookProvider().ReadWebhookAsync(PaddleTestHost.Signed(body), PaddleTestHost.Now);
+
+        outcome.IsRejected.Should().BeFalse();
+        outcome.Signal.Should().BeNull();
+        return outcome.Detail;
+    }
+
+    [Fact]
+    public async Task an_event_that_is_not_mapped_is_named_in_its_reason()
+    {
+        (await DetailOfIgnored("""{"event_id":"evt_5","event_type":"customer.created","data":{"id":"ctm_1"}}"""))
+            .Should().Be("customer.created evt_5: it is not an event PaySignal maps.");
+    }
+
+    [Fact]
+    public async Task a_transaction_with_no_checkout_data_says_it_did_not_come_from_a_paysignal_checkout()
+    {
+        var body = """{"event_id":"evt_6","event_type":"transaction.completed","data":{"id":"txn_1","origin":"web","custom_data":{"subject":"user-1"}}}""";
+
+        var detail = await DetailOfIgnored(body);
+
+        detail.Should().Be(
+            "transaction.completed evt_6: its custom_data does not carry both subject and plan, so it did not come from a PaySignal checkout.");
+        detail.Should().NotContain("user-1", "the reason names the event, never anything the buyer supplied");
+    }
+
+    [Fact]
+    public async Task a_renewal_missing_what_it_needs_says_so()
+    {
+        var body = """{"event_id":"evt_7","event_type":"transaction.completed","data":{"id":"txn_2","origin":"subscription_recurring"}}""";
+
+        (await DetailOfIgnored(body)).Should().Be(
+            "transaction.completed evt_7: a renewal that names no subscription_id or no billing_period.ends_at.");
+    }
+
+    [Fact]
+    public async Task a_subscription_event_with_no_id_says_so()
+    {
+        (await DetailOfIgnored("""{"event_id":"evt_8","event_type":"subscription.updated","data":{"status":"active"}}"""))
+            .Should().Be("subscription.updated evt_8: it names no subscription id.");
+    }
+
+    [Fact]
+    public async Task an_adjustment_that_is_not_final_names_its_status_action_and_type()
+    {
+        (await DetailOfIgnored(Adjustment("refund", "full", "pending_approval"))).Should().Be(
+            "adjustment.updated (no event_id): it is not an approved full refund, chargeback or chargeback reversal, "
+            + "or it lacks an id (status pending_approval, action refund, type full).");
+    }
+
+    [Fact]
+    public async Task an_adjustment_naming_no_type_says_none()
+    {
+        (await DetailOfIgnored(Adjustment("credit", null, "approved"))).Should().EndWith(
+            "(status approved, action credit, type none).");
+    }
+
+    [Fact]
+    public async Task an_event_with_no_data_object_says_so()
+    {
+        (await DetailOfIgnored("""{"event_id":"evt_9","event_type":"transaction.completed"}"""))
+            .Should().Be("transaction.completed evt_9: it has no data object.");
+    }
+
+    [Fact]
+    public async Task a_body_with_no_event_type_or_id_is_still_described()
+    {
+        (await DetailOfIgnored("""{"data":{"id":"txn_1"}}""")).Should().Be(
+            "(no event_type) (no event_id): it is not an event PaySignal maps.");
+    }
+
+    [Fact]
+    public async Task a_signed_body_that_is_not_json_says_so()
+    {
+        (await DetailOfIgnored("not json")).Should().Be("the body is signed but is not JSON, so nothing in it can be acted on.");
+    }
+
+    [Fact]
+    public async Task an_event_that_raises_a_signal_has_no_reason()
+    {
+        var outcome = await PaddleTestHost.WebhookProvider().ReadWebhookAsync(PaddleTestHost.Signed(FirstPurchase), PaddleTestHost.Now);
+
+        outcome.Signal.Should().NotBeNull();
+        outcome.Detail.Should().BeNull();
+    }
+
     // ── Verification ──────────────────────────────────────────────────────────
 
     private static async Task<WebhookOutcome> Read(WebhookRequest request, Action<PaddleOptions>? configure = null) =>

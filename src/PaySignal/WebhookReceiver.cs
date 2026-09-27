@@ -37,7 +37,14 @@ internal sealed class WebhookReceiver(
         }
 
         if (outcome.Signal is null)
+        {
+            // Acknowledged, and nothing else happens. This line is the only trace of it, and without it
+            // a purchase that the app never hears about looks the same as one that was never sent.
+            logger.LogInformation(
+                "{Provider} webhook accepted, no signal raised: {Detail}",
+                paymentProvider.Name, outcome.Detail ?? "the event is not one this provider maps.");
             return WebhookStatus.Accepted;
+        }
 
         var dispatched = await dispatcher.DispatchAsync(outcome.Signal, cancellationToken).ConfigureAwait(false);
         return dispatched.Succeeded ? WebhookStatus.Accepted : WebhookStatus.HandlerFailed;

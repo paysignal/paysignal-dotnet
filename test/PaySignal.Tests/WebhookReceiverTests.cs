@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using PaySignal.Tests.TestSupport;
 
 namespace PaySignal.Tests;
@@ -101,6 +102,113 @@ public class WebhookReceiverTests
 
         // Queued, not run: the handlers belong to the app's worker now.
         host.GetRequiredService<HandledSignals>().Should().Equal("queued:Purchased");
+    }
+
+    // ── The log ───────────────────────────────────────────────────────────────
+    // A sandbox run is judged from these lines, so each way a delivery can end has to leave one.
+
+    private static readonly Purchased PurchaseWithIds = Signals.Purchased() with
+    {
+        EventId = "evt_7",
+        Refs = new PaymentRefs(TransactionId: "txn_7", SubscriptionId: "sub_7"),
+    };
+
+    [Fact]
+    public async Task an_event_that_raises_nothing_says_why_in_the_log()
+    {
+        var provider = new FakePaymentProvider
+        {
+            Outcome = WebhookOutcome.Ignored("transaction.completed evt_9: its custom_data carries no subject."),
+        };
+        var host = TestHost.Build(builder => builder.WithProviders(provider));
+
+        (await ReceiveAsync(host)).Should().Be(WebhookStatus.Accepted);
+
+        host.GetRequiredService<CapturedLogs>().Should().ContainSingle().Which.Should().Be(new LogLine(
+            LogLevel.Information,
+            "fake webhook accepted, no signal raised: transaction.completed evt_9: its custom_data carries no subject.",
+            null));
+    }
+
+    [Fact]
+    public async Task an_accepted_event_from_a_provider_that_gives_no_reason_is_still_logged()
+    {
+        var host = TestHost.Build(builder => builder.WithProviders(new FakePaymentProvider()));
+
+        await ReceiveAsync(host);
+
+        host.GetRequiredService<CapturedLogs>().Should().ContainSingle().Which.Message
+            .Should().Be("fake webhook accepted, no signal raised: the event is not one this provider maps.");
+    }
+
+    [Fact]
+    public async Task a_rejected_webhook_is_logged_as_a_warning_with_the_reason()
+    {
+        var provider = new FakePaymentProvider
+        {
+            Outcome = WebhookOutcome.Rejected(WebhookRejection.Mismatch, "signature did not match"),
+        };
+        var host = TestHost.Build(builder => builder.WithProviders(provider));
+
+        await ReceiveAsync(host);
+
+        host.GetRequiredService<CapturedLogs>().Should().ContainSingle().Which.Should().Be(new LogLine(
+            LogLevel.Warning, "Rejected fake webhook (Mismatch): signature did not match", null));
+    }
+
+    [Fact]
+    public async Task a_webhook_for_a_provider_that_is_not_registered_is_logged_as_a_warning()
+    {
+        var host = TestHost.Build(builder => builder.WithProviders(new FakePaymentProvider("fake")));
+
+        await ReceiveAsync(host, "stripe");
+
+        host.GetRequiredService<CapturedLogs>().Should().ContainSingle().Which.Should().Be(new LogLine(
+            LogLevel.Warning, "Webhook addressed to stripe, which is not a registered provider.", null));
+    }
+
+    [Fact]
+    public async Task each_handler_that_ran_is_logged_with_the_signal_and_the_ids_to_find_it_by()
+    {
+        var provider = new FakePaymentProvider { Outcome = WebhookOutcome.Accepted(PurchaseWithIds) };
+        var host = TestHost.Build(builder => builder
+            .WithProviders(provider)
+            .AddHandler<Purchased, RecordingHandler<Purchased>>()
+            .AddHandler<Purchased, SecondRecordingHandler>());
+
+        await ReceiveAsync(host);
+
+        host.GetRequiredService<CapturedLogs>().Select(l => (l.Level, l.Message)).Should().Equal(
+            (LogLevel.Information, "fake Purchased evt_7 txn=txn_7 sub=sub_7: RecordingHandler`1 applied."),
+            (LogLevel.Information, "fake Purchased evt_7 txn=txn_7 sub=sub_7: SecondRecordingHandler applied."));
+    }
+
+    [Fact]
+    public async Task a_handler_that_failed_is_logged_as_an_error_with_its_exception()
+    {
+        var provider = new FakePaymentProvider { Outcome = WebhookOutcome.Accepted(PurchaseWithIds) };
+        var host = TestHost.Build(builder => builder
+            .WithProviders(provider)
+            .AddHandler<Purchased, ThrowingHandler<Purchased>>());
+
+        await ReceiveAsync(host);
+
+        var line = host.GetRequiredService<CapturedLogs>().Should().ContainSingle().Subject;
+        line.Level.Should().Be(LogLevel.Error);
+        line.Message.Should().Be("fake Purchased evt_7 txn=txn_7 sub=sub_7: ThrowingHandler`1 failed.");
+        line.Exception.Should().BeOfType<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task a_signal_that_no_handler_is_registered_for_is_logged_rather_than_passing_in_silence()
+    {
+        var provider = new FakePaymentProvider { Outcome = WebhookOutcome.Accepted(PurchaseWithIds) };
+        var host = TestHost.Build(builder => builder.WithProviders(provider));
+
+        (await ReceiveAsync(host)).Should().Be(WebhookStatus.Accepted);
+
+        host.GetRequiredService<CapturedLogs>().Should().ContainSingle().Which.Should().Be(new LogLine(
+            LogLevel.Information, "fake Purchased evt_7 txn=txn_7 sub=sub_7: no handler is registered for it.", null));
     }
 
     private sealed class SecondRecordingHandler(HandledSignals handled) : IPaymentHandler<Purchased>

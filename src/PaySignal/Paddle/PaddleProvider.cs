@@ -51,13 +51,16 @@ public sealed class PaddleProvider : IPaymentProvider
 
         try
         {
-            return Task.FromResult(WebhookOutcome.Accepted(PaddleEvents.Read(request.Body)));
+            var signal = PaddleEvents.Read(request.Body);
+            return Task.FromResult(signal is null
+                ? WebhookOutcome.Ignored(PaddleEvents.WhyIgnored(request.Body))
+                : WebhookOutcome.Accepted(signal));
         }
         catch (JsonException)
         {
             // Signed by Paddle but not JSON: nothing in it can be acted on, and a redelivery would
             // be the same bytes, so acknowledge it rather than have Paddle retry it for days.
-            return Task.FromResult(WebhookOutcome.Accepted());
+            return Task.FromResult(WebhookOutcome.Ignored("the body is signed but is not JSON, so nothing in it can be acted on."));
         }
     }
 

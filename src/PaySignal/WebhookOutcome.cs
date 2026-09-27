@@ -2,6 +2,7 @@ namespace PaySignal;
 
 /// <summary>
 /// What a provider made of a webhook: refused, or verified and turned into at most one signal.
+/// A verified webhook that raises none is <see cref="Ignored"/>, and says why.
 /// </summary>
 public sealed class WebhookOutcome
 {
@@ -16,8 +17,9 @@ public sealed class WebhookOutcome
     public WebhookRejection? Rejection { get; }
 
     /// <summary>
-    /// Words for the log that point at the fix — how stale the timestamp was, or which setting is
-    /// missing. Never contains the signature or any of the body.
+    /// Words for the log. For a refusal they point at the fix — how stale the timestamp was, or
+    /// which setting is missing. For an ignored event they say which event it was and why it raised
+    /// nothing. Never contains the signature, and never any of the body beyond event names and ids.
     /// </summary>
     public string? Detail { get; }
 
@@ -37,4 +39,15 @@ public sealed class WebhookOutcome
     /// <summary>A verified webhook, with the signal it maps to if there is one.</summary>
     public static WebhookOutcome Accepted(PaymentSignal? signal = null) =>
         new(rejection: null, detail: null, signal);
+
+    /// <summary>
+    /// A verified webhook that raises no signal. Acknowledged all the same, so the provider does not
+    /// redeliver it; the detail is what tells the person reading the log why nothing happened.
+    /// </summary>
+    /// <param name="detail">Which event it was and why it raises nothing.</param>
+    public static WebhookOutcome Ignored(string detail)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(detail);
+        return new WebhookOutcome(rejection: null, detail, signal: null);
+    }
 }

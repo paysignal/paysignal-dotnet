@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace PaySignal.Tests.TestSupport;
 
@@ -12,7 +13,9 @@ internal static class TestHost
         params KeyValuePair<string, string?>[] settings)
     {
         var services = new ServiceCollection();
-        services.AddLogging();
+        var logs = new CapturedLogs();
+        services.AddSingleton(logs);
+        services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logs.Provider));
         services.AddSingleton<HandledSignals>();
 
         // Anything the test registers first wins over PaySignal's defaults, as it would for an app.

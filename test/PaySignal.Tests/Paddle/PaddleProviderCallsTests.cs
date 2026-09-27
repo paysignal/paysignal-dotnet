@@ -161,6 +161,65 @@ public class PaddleProviderCallsTests
         await create.Should().ThrowAsync<PaySignalException>().WithMessage("*400*invalid_field*");
     }
 
+    // ── Which environment a refusal came from ────────────────────────────────
+    // A 403 comes both from a key for the other environment and from a key without the permission,
+    // so the message names the host, and says when the key and the host disagree.
+
+    private const string Forbidden = """{"error":{"code":"forbidden"}}""";
+
+    private static async Task<string> RefusalFor(
+        HttpStatusCode status, string host, string apiKey)
+    {
+        var http = new FakePaddleHttp(status, Forbidden, host);
+
+        var create = () => PaddleTestHost.Provider(http, o => o.ApiKey = apiKey).CreateCheckoutAsync(Checkout());
+
+        return (await create.Should().ThrowAsync<PaySignalException>()).Which.Message;
+    }
+
+    [Fact]
+    public async Task a_refusal_names_the_host_it_came_from()
+    {
+        (await RefusalFor(HttpStatusCode.BadRequest, "https://paddle.test", "key")).Should().Be(
+            "Paddle refused to create a transaction at paddle.test: 400 BadRequest — " + Forbidden);
+    }
+
+    [Fact]
+    public async Task a_forbidden_reply_to_a_sandbox_key_sent_to_the_live_api_says_the_environments_differ()
+    {
+        var message = await RefusalFor(HttpStatusCode.Forbidden, "https://api.paddle.com", "pdl_sdbx_apikey_secretpart");
+
+        message.Should().Be(
+            "Paddle refused to create a transaction at api.paddle.com "
+            + "(the ApiKey is a sandbox key, but ApiUrl is not the sandbox API): 403 Forbidden — " + Forbidden);
+        message.Should().NotContain("secretpart", "the message reads the key and never repeats it");
+    }
+
+    [Fact]
+    public async Task an_unauthorized_reply_to_a_live_key_sent_to_the_sandbox_says_the_environments_differ()
+    {
+        (await RefusalFor(HttpStatusCode.Unauthorized, "https://sandbox-api.paddle.com", "pdl_live_apikey_x")).Should().Be(
+            "Paddle refused to create a transaction at sandbox-api.paddle.com "
+            + "(the ApiKey is a live key, but ApiUrl is the sandbox API): 401 Unauthorized — " + Forbidden);
+    }
+
+    [Theory]
+    [InlineData("https://sandbox-api.paddle.com", "pdl_sdbx_apikey_x")]
+    [InlineData("https://api.paddle.com", "pdl_live_apikey_x")]
+    [InlineData("https://api.paddle.com", "pdl_apikey_from_before_keys_were_marked")]
+    public async Task a_forbidden_reply_says_nothing_about_environments_when_they_agree_or_cannot_be_told(
+        string host, string apiKey)
+    {
+        (await RefusalFor(HttpStatusCode.Forbidden, host, apiKey)).Should().NotContain("(the ApiKey");
+    }
+
+    [Fact]
+    public async Task only_a_401_or_403_is_explained_by_the_environments()
+    {
+        (await RefusalFor(HttpStatusCode.BadRequest, "https://api.paddle.com", "pdl_sdbx_apikey_x"))
+            .Should().NotContain("(the ApiKey");
+    }
+
     [Fact]
     public async Task checkout_throws_when_paddle_returns_no_transaction_id()
     {

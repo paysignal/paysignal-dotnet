@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -30,7 +31,7 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
         if (string.IsNullOrWhiteSpace(options.Value.ApiKey))
         {
             throw new PaySignalException(
-                $"Paddle is not configured: PaySignal:Paddle:ApiKey is empty, so it cannot {operation}.");
+                $"Paddle is not configured: the ApiKey setting is empty, so it cannot {operation}.");
         }
 
         var client = httpClientFactory.CreateClient(HttpClientName);
@@ -44,8 +45,16 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
 
         if (!response.IsSuccessStatusCode)
         {
+            // Which host was called is what a 401 or 403 cannot say for itself: the same refusal comes
+            // from a key for the other environment and from a key without the permission.
+            var host = client.BaseAddress?.Host ?? "(no address)";
+            var mismatch = response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                ? EnvironmentMismatch(options.Value.ApiKey, host)
+                : null;
+
             throw new PaySignalException(
-                $"Paddle refused to {operation}: {(int)response.StatusCode} {response.StatusCode} — {responseBody}");
+                $"Paddle refused to {operation} at {host}{(mismatch is null ? string.Empty : $" ({mismatch})")}: "
+                + $"{(int)response.StatusCode} {response.StatusCode} — {responseBody}");
         }
 
         try
@@ -57,5 +66,26 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
         {
             throw new PaySignalException($"Paddle's reply to {operation} was not JSON.", exception);
         }
+    }
+
+    /// <summary>
+    /// Says so when the key and the host are for different Paddle environments. A sandbox key contains
+    /// <c>_sdbx_</c> and a live key made since May 2025 contains <c>_live_</c>; an older live key has neither
+    /// and is never called a mismatch. Reads the key, and never repeats any of it.
+    /// </summary>
+    private static string? EnvironmentMismatch(string? apiKey, string host)
+    {
+        if (string.IsNullOrEmpty(apiKey))
+            return null;
+
+        var sandboxHost = host.StartsWith("sandbox-", StringComparison.OrdinalIgnoreCase);
+
+        if (apiKey.Contains("_sdbx_", StringComparison.Ordinal) && !sandboxHost)
+            return "the ApiKey is a sandbox key, but ApiUrl is not the sandbox API";
+
+        if (apiKey.Contains("_live_", StringComparison.Ordinal) && sandboxHost)
+            return "the ApiKey is a live key, but ApiUrl is the sandbox API";
+
+        return null;
     }
 }

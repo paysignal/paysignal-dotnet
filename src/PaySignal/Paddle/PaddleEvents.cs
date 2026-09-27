@@ -51,6 +51,40 @@ internal static class PaddleEvents
     }
 
     /// <summary>
+    /// Words for the log when <see cref="Read"/> returned null: which event it was, and the usual
+    /// reason such an event raises nothing. Event names, ids and Paddle's own status words only,
+    /// never anything of the buyer's.
+    /// </summary>
+    /// <exception cref="JsonException">The body is not JSON.</exception>
+    public static string WhyIgnored(string body)
+    {
+        using var document = JsonDocument.Parse(body);
+        var root = document.RootElement;
+
+        var eventType = root.TextOf("event_type");
+        var label = $"{eventType ?? "(no event_type)"} {root.TextOf("event_id") ?? "(no event_id)"}";
+
+        if (root.ObjectOf("data") is not { } data)
+            return $"{label}: it has no data object.";
+
+        var reason = eventType switch
+        {
+            "transaction.completed" when data.TextOf("origin") == "subscription_recurring" =>
+                "a renewal that names no subscription_id or no billing_period.ends_at.",
+            "transaction.completed" =>
+                $"its custom_data does not carry both {SubjectKey} and {PlanKey}, so it did not come from a PaySignal checkout.",
+            "subscription.updated" or "subscription.canceled" =>
+                "it names no subscription id.",
+            "adjustment.created" or "adjustment.updated" =>
+                "it is not an approved full refund, chargeback or chargeback reversal, or it lacks an id "
+                + $"(status {data.TextOf("status") ?? "none"}, action {data.TextOf("action") ?? "none"}, type {data.TextOf("type") ?? "none"}).",
+            _ => "it is not an event PaySignal maps.",
+        };
+
+        return $"{label}: {reason}";
+    }
+
+    /// <summary>
     /// Reads a transaction as a purchase, whether it arrived by webhook or was fetched by id.
     /// The two paths race by design — whichever gets there first wins and the other dedupes — so
     /// they must read a payload identically, or a renewal would reactivate or duplicate depending
