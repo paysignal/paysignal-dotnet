@@ -25,6 +25,7 @@ internal sealed class HandlerRunner<TSignal> : HandlerRunner
         var typed = (TSignal)signal;
         var handled = 0;
         var failed = 0;
+        var outcomes = new List<HandlerOutcome>();
 
         var handlers = services.GetServices<IPaymentHandler<TSignal>>().ToList();
         if (handlers.Count == 0)
@@ -40,6 +41,7 @@ internal sealed class HandlerRunner<TSignal> : HandlerRunner
             {
                 await handler.HandleAsync(typed, cancellationToken).ConfigureAwait(false);
                 handled++;
+                outcomes.Add(new HandlerOutcome(handler.GetType().Name, Succeeded: true));
                 logger.LogInformation(
                     "{Provider} {Signal} {EventId} txn={TransactionId} sub={SubscriptionId}: {Handler} applied.",
                     signal.Provider, typeof(TSignal).Name, signal.EventId,
@@ -51,6 +53,7 @@ internal sealed class HandlerRunner<TSignal> : HandlerRunner
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 failed++;
+                outcomes.Add(new HandlerOutcome(handler.GetType().Name, Succeeded: false, exception.GetType().Name));
                 logger.LogError(
                     exception,
                     "{Provider} {Signal} {EventId} txn={TransactionId} sub={SubscriptionId}: {Handler} failed.",
@@ -59,6 +62,6 @@ internal sealed class HandlerRunner<TSignal> : HandlerRunner
             }
         }
 
-        return new DispatchOutcome(handled, failed);
+        return new DispatchOutcome(handled, failed) { Handlers = outcomes };
     }
 }

@@ -310,6 +310,53 @@ public class PaddleWebhookTests
         outcome.Signal.Should().BeNull();
     }
 
+    public static TheoryData<string> MappedEventNames => new(PaddleEvents.MappedEvents);
+
+    // The setup check tells a destination to subscribe to exactly these, so they must be what Read maps.
+    [Theory]
+    [MemberData(nameof(MappedEventNames))]
+    public void every_event_the_setup_check_asks_for_is_one_the_reader_maps(string eventType)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse($$$"""{"event_id":"evt_1","event_type":"{{{eventType}}}","data":{}}""");
+
+        PaddleEvents.WhyIgnored(document.RootElement).Should().NotEndWith("it is not an event PaySignal maps.");
+    }
+
+    // ── What the delivery log is told ─────────────────────────────────────────
+
+    [Fact]
+    public async Task a_mapped_event_names_its_id_type_and_time_for_the_delivery_log()
+    {
+        var outcome = await PaddleTestHost.WebhookProvider().ReadWebhookAsync(PaddleTestHost.Signed(FirstPurchase), PaddleTestHost.Now);
+
+        outcome.EventId.Should().Be("evt_1");
+        outcome.EventType.Should().Be("transaction.completed");
+        outcome.OccurredAt.Should().Be(DateTimeOffset.Parse("2026-09-25T10:00:00.123456Z"));
+    }
+
+    [Fact]
+    public async Task an_event_that_raises_nothing_still_names_itself_for_the_delivery_log()
+    {
+        var body = """{"event_id":"evt_5","event_type":"customer.created","occurred_at":"2026-09-25T10:00:00Z","data":{"id":"ctm_1"}}""";
+
+        var outcome = await PaddleTestHost.WebhookProvider().ReadWebhookAsync(PaddleTestHost.Signed(body), PaddleTestHost.Now);
+
+        outcome.Signal.Should().BeNull();
+        outcome.EventId.Should().Be("evt_5");
+        outcome.EventType.Should().Be("customer.created");
+        outcome.OccurredAt.Should().Be(DateTimeOffset.Parse("2026-09-25T10:00:00Z"));
+    }
+
+    [Fact]
+    public async Task a_rejected_webhook_names_no_event_since_its_body_is_not_read()
+    {
+        var outcome = await PaddleTestHost.WebhookProvider()
+            .ReadWebhookAsync(PaddleTestHost.Signed(FirstPurchase, secret: "someone-elses-secret"), PaddleTestHost.Now);
+
+        outcome.EventId.Should().BeNull();
+        outcome.EventType.Should().BeNull();
+    }
+
     // ── Why an event raised nothing ───────────────────────────────────────────
     // Such an event is acknowledged, so its detail is the only thing that tells the person reading the
     // log why a purchase they made never reached the app.

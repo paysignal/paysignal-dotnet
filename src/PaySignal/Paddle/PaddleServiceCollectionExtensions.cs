@@ -1,7 +1,11 @@
 using System.Net.Http.Headers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using PaySignal.Reconciliation;
+using PaySignal.Setup;
+using PaySignal.TestEvents;
 
 namespace PaySignal.Paddle;
 
@@ -39,6 +43,11 @@ public static class PaddleServiceCollectionExtensions
                 if (!string.IsNullOrWhiteSpace(options.ApiKey))
                     client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
             });
+
+        // Run by the admin area's Setup, Reconciliation and Send test event pages; unused without them.
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IProviderSetupCheck, PaddleSetupCheck>());
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IProviderReconciliationCheck, PaddleReconciliationCheck>());
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IProviderTestEventSender, PaddleTestEventSender>());
 
         return builder.AddProvider<PaddleProvider>();
     }

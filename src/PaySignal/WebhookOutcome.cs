@@ -29,6 +29,15 @@ public sealed class WebhookOutcome
     /// <summary>True when the webhook was refused and must not be acted on.</summary>
     public bool IsRejected => Rejection is not null;
 
+    /// <summary>The provider's id for the event, once <see cref="WithEvent"/> named it. Null on a refusal.</summary>
+    public string? EventId { get; private init; }
+
+    /// <summary>The provider's own name for the event, such as <c>transaction.completed</c>. Null on the same terms as <see cref="EventId"/>.</summary>
+    public string? EventType { get; private init; }
+
+    /// <summary>When the provider says the event happened. Null on the same terms as <see cref="EventId"/>.</summary>
+    public DateTimeOffset? OccurredAt { get; private init; }
+
     /// <summary>A webhook that failed verification.</summary>
     public static WebhookOutcome Rejected(WebhookRejection rejection, string detail)
     {
@@ -49,5 +58,27 @@ public sealed class WebhookOutcome
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(detail);
         return new WebhookOutcome(rejection: null, detail, signal: null);
+    }
+
+    /// <summary>
+    /// The same outcome, naming the event it was read from, for the delivery log. A provider calls it on
+    /// every verified webhook, whether it raised a signal or not, since an ignored event is the one a person
+    /// most needs to find by id.
+    /// </summary>
+    /// <param name="eventId">The provider's id for the event.</param>
+    /// <param name="eventType">The provider's own name for the event.</param>
+    /// <param name="occurredAt">When the provider says the event happened.</param>
+    /// <exception cref="InvalidOperationException">The outcome is a refusal, whose body is unverified and is not read.</exception>
+    public WebhookOutcome WithEvent(string? eventId, string? eventType, DateTimeOffset? occurredAt)
+    {
+        if (IsRejected)
+            throw new InvalidOperationException("A refused webhook's body is unverified, so no event is read from it.");
+
+        return new WebhookOutcome(Rejection, Detail, Signal)
+        {
+            EventId = eventId,
+            EventType = eventType,
+            OccurredAt = occurredAt,
+        };
     }
 }

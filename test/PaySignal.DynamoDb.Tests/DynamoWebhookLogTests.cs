@@ -1,0 +1,302 @@
+using Amazon.DynamoDBv2;
+using Amazon.DynamoDBv2.Model;
+using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using PaySignal.AspNetCore;
+using PaySignal.DynamoDb.Tests.TestSupport;
+using PaySignal.Log;
+
+namespace PaySignal.DynamoDb.Tests;
+
+/// <summary>Against DynamoDB Local, each test in a table of its own that is dropped afterwards.</summary>
+public sealed class DynamoWebhookLogTests : IAsyncLifetime
+{
+    private static readonly DateTimeOffset Now = new(2026, 9, 28, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly IAmazonDynamoDB _client = LocalDynamo.Client();
+    private readonly string _table = LocalDynamo.NewTableName();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+        try
+        {
+            await _client.DeleteTableAsync(_table);
+        }
+        catch (ResourceNotFoundException)
+        {
+            // The test never got as far as creating it.
+        }
+
+        _client.Dispose();
+    }
+
+    private DynamoWebhookLog Log(Action<DynamoLogOptions>? configure = null, DateTimeOffset? now = null)
+    {
+        var options = new DynamoLogOptions { CreateTableIfMissing = true };
+        configure?.Invoke(options);
+        return new DynamoWebhookLog(() => _client, _table, options, new FixedTime(now ?? Now), NullLogger.Instance);
+    }
+
+    private static WebhookLogEntry Entry(string id, DateTimeOffset receivedAt, PaymentRefs? refs = null, params DeliveryLink[] links) =>
+        new(id, "paddle", receivedAt, DeliveryOutcome.Accepted)
+        {
+            EventId = $"evt_{id}",
+            EventType = "transaction.completed",
+            Signal = "Purchased",
+            Refs = refs,
+            Links = links,
+        };
+
+    private static async Task WriteAllAsync(IWebhookLog log, IEnumerable<WebhookLogEntry> entries)
+    {
+        foreach (var entry in entries)
+            await log.WriteAsync(entry);
+    }
+
+    // ── Round trip ───────────────────────────────────────────────────────────────────────────────────
+
+    [DynamoFact]
+    public async Task an_entry_reads_back_as_it_was_written()
+    {
+        var log = Log();
+        var entry = new WebhookLogEntry("e1", "paddle", Now.AddMinutes(-5), DeliveryOutcome.HandlerFailed)
+        {
+            EventId = "evt_1",
+            EventType = "transaction.completed",
+            OccurredAt = Now.AddMinutes(-6),
+            Signal = "Purchased",
+            Refs = new PaymentRefs("txn_1", "sub_1", "ctm_1"),
+            Detail = null,
+            Handlers = [new HandlerOutcome("GrantLicense", true), new HandlerOutcome("SendReceipt", false, "TimeoutException")],
+            Links = [new DeliveryLink("license", "L-ABC123")],
+        };
+
+        await log.WriteAsync(entry);
+        var page = await log.ListAsync(DeliveryFilter.All, cursor: null, pageSize: 25);
+
+        page.Entries.Should().ContainSingle().Which.Should().BeEquivalentTo(entry);
+    }
+
+    [DynamoFact]
+    public async Task a_rejected_entry_keeps_its_reason()
+    {
+        var log = Log();
+        var entry = new WebhookLogEntry("r1", "paddle", Now, DeliveryOutcome.Rejected)
+        {
+            Rejection = WebhookRejection.Stale,
+            Detail = "signature timestamp was outside the 5s tolerance",
+        };
+
+        await log.WriteAsync(entry);
+
+        (await log.ListAsync(DeliveryFilter.All, null, 25)).Entries.Should().ContainSingle()
+            .Which.Should().BeEquivalentTo(entry);
+    }
+
+    [DynamoFact]
+    public async Task each_item_expires_the_retention_after_the_delivery_arrived()
+    {
+        var log = Log(options => options.Retention = TimeSpan.FromDays(30));
+        await log.WriteAsync(Entry("e1", Now));
+
+        var items = await _client.ScanAsync(new ScanRequest { TableName = _table });
+
+        items.Items.Should().NotBeEmpty().And.OnlyContain(item =>
+            item["expiresAt"].N == Now.AddDays(30).ToUnixTimeSeconds().ToString());
+    }
+
+    // ── Paging ───────────────────────────────────────────────────────────────────────────────────────
+
+    [DynamoFact]
+    public async Task every_delivery_lists_newest_first_a_page_at_a_time()
+    {
+        var log = Log();
+        await WriteAllAsync(log, Enumerable.Range(0, 30).Select(i => Entry($"e{i:D2}", Now.AddMinutes(-i))));
+
+        var first = await log.ListAsync(DeliveryFilter.All, null, 25);
+        var second = await log.ListAsync(DeliveryFilter.All, first.NextCursor, 25);
+
+        first.Entries.Select(e => e.Id).Should().Equal(Enumerable.Range(0, 25).Select(i => $"e{i:D2}"));
+        second.Entries.Select(e => e.Id).Should().Equal(Enumerable.Range(25, 5).Select(i => $"e{i:D2}"));
+        second.NextCursor.Should().BeNull();
+    }
+
+    [DynamoFact]
+    public async Task a_full_last_page_offers_no_empty_page_after_it()
+    {
+        var log = Log();
+        await WriteAllAsync(log, Enumerable.Range(0, 25).Select(i => Entry($"e{i:D2}", Now.AddMinutes(-i))));
+
+        var page = await log.ListAsync(DeliveryFilter.All, null, 25);
+
+        page.Entries.Should().HaveCount(25);
+        page.NextCursor.Should().BeNull();
+    }
+
+    [DynamoFact]
+    public async Task a_page_reaches_back_across_months_that_have_no_deliveries()
+    {
+        var log = Log();
+        await log.WriteAsync(Entry("september", Now));
+        await log.WriteAsync(Entry("july", new DateTimeOffset(2026, 7, 3, 9, 0, 0, TimeSpan.Zero)));
+
+        var page = await log.ListAsync(DeliveryFilter.All, null, 25);
+
+        page.Entries.Select(e => e.Id).Should().Equal("september", "july");
+    }
+
+    [DynamoFact]
+    public async Task a_cursor_continues_in_an_earlier_month()
+    {
+        var log = Log();
+        await log.WriteAsync(Entry("september", Now));
+        await log.WriteAsync(Entry("august", new DateTimeOffset(2026, 8, 30, 9, 0, 0, TimeSpan.Zero)));
+        await log.WriteAsync(Entry("july", new DateTimeOffset(2026, 7, 3, 9, 0, 0, TimeSpan.Zero)));
+
+        var first = await log.ListAsync(DeliveryFilter.All, null, 1);
+        var second = await log.ListAsync(DeliveryFilter.All, first.NextCursor, 1);
+        var third = await log.ListAsync(DeliveryFilter.All, second.NextCursor, 1);
+
+        new[] { first, second, third }.SelectMany(p => p.Entries).Select(e => e.Id)
+            .Should().Equal("september", "august", "july");
+        third.NextCursor.Should().BeNull();
+    }
+
+    [DynamoFact]
+    public async Task months_past_the_retention_are_not_read()
+    {
+        var log = Log(options => options.Retention = TimeSpan.FromDays(60));
+        await log.WriteAsync(Entry("recent", Now));
+
+        // Written as the clock stood then; by now it is past its retention, though DynamoDB's time to live
+        // has not caught up with it yet.
+        await log.WriteAsync(Entry("old", Now.AddDays(-120)));
+
+        (await log.ListAsync(DeliveryFilter.All, null, 25)).Entries.Select(e => e.Id).Should().Equal("recent");
+    }
+
+    [DynamoFact]
+    public async Task a_cursor_it_did_not_hand_out_is_refused()
+    {
+        var log = Log();
+
+        var act = () => log.ListAsync(DeliveryFilter.All, "not-a-cursor", 25);
+
+        await act.Should().ThrowAsync<FormatException>();
+    }
+
+    // ── Filters ──────────────────────────────────────────────────────────────────────────────────────
+
+    public static TheoryData<string, DeliveryFilter> Filters => new()
+    {
+        { "event", DeliveryFilter.ByEvent("evt_match") },
+        { "transaction", DeliveryFilter.ByTransaction("txn_match") },
+        { "subscription", DeliveryFilter.BySubscription("sub_match") },
+        { "customer", DeliveryFilter.ByCustomer("ctm_match") },
+        { "link", DeliveryFilter.ByLink("license", "L-MATCH") },
+    };
+
+    [DynamoTheory]
+    [MemberData(nameof(Filters))]
+    public async Task a_filter_lists_only_the_deliveries_it_names(string name, DeliveryFilter filter)
+    {
+        var log = Log();
+        var match = Entry("match", Now, new PaymentRefs("txn_match", "sub_match", "ctm_match"), new DeliveryLink("license", "L-MATCH"))
+            with { EventId = "evt_match" };
+        var other = Entry("other", Now.AddMinutes(-1), new PaymentRefs("txn_other", "sub_other", "ctm_other"), new DeliveryLink("license", "L-OTHER"))
+            with { EventId = "evt_other" };
+        await WriteAllAsync(log, [match, other]);
+
+        var page = await log.ListAsync(filter, null, 25);
+
+        page.Entries.Select(e => e.Id).Should().Equal(["match"], because: $"the {name} filter names only it");
+    }
+
+    [DynamoFact]
+    public async Task a_link_type_lists_every_record_of_that_type()
+    {
+        var log = Log();
+        await log.WriteAsync(Entry("a", Now, links: new DeliveryLink("license", "L-A")));
+        await log.WriteAsync(Entry("b", Now.AddMinutes(-1), links: new DeliveryLink("license", "L-B")));
+        await log.WriteAsync(Entry("c", Now.AddMinutes(-2), links: new DeliveryLink("account", "A-1")));
+
+        var page = await log.ListAsync(DeliveryFilter.ByLink("license"), null, 25);
+
+        page.Entries.Select(e => e.Id).Should().Equal("a", "b");
+    }
+
+    [DynamoFact]
+    public async Task two_links_of_one_type_list_the_delivery_once_under_the_type()
+    {
+        var log = Log();
+        await log.WriteAsync(Entry("a", Now, links: [new DeliveryLink("license", "L-A"), new DeliveryLink("license", "L-B")]));
+
+        var byType = await log.ListAsync(DeliveryFilter.ByLink("license"), null, 25);
+        var byRecord = await log.ListAsync(DeliveryFilter.ByLink("license", "L-B"), null, 25);
+
+        byType.Entries.Should().ContainSingle();
+        byRecord.Entries.Should().ContainSingle();
+    }
+
+    [DynamoFact]
+    public async Task an_entry_with_many_links_is_written_in_more_than_one_batch()
+    {
+        var log = Log();
+        var links = Enumerable.Range(0, 12).Select(i => new DeliveryLink($"type{i}", $"id{i}")).ToArray();
+
+        // 1 month + 4 ids + 2 per link = 29 items, over BatchWriteItem's 25.
+        await log.WriteAsync(Entry("many", Now, new PaymentRefs("txn", "sub", "ctm"), links));
+
+        (await log.ListAsync(DeliveryFilter.ByLink("type11", "id11"), null, 25)).Entries.Should().ContainSingle();
+    }
+
+    // ── The table ────────────────────────────────────────────────────────────────────────────────────
+
+    [DynamoFact]
+    public async Task the_table_is_created_with_its_time_to_live_when_allowed()
+    {
+        await Log().WriteAsync(Entry("e1", Now));
+
+        var ttl = await _client.DescribeTimeToLiveAsync(_table);
+
+        ttl.TimeToLiveDescription.AttributeName.Should().Be("expiresAt");
+        ttl.TimeToLiveDescription.TimeToLiveStatus.Value.Should().BeOneOf("ENABLED", "ENABLING");
+    }
+
+    [DynamoFact]
+    public async Task a_missing_table_is_an_error_when_creating_it_is_not_allowed()
+    {
+        var log = Log(options => options.CreateTableIfMissing = false);
+
+        var act = () => log.WriteAsync(Entry("e1", Now));
+
+        await act.Should().ThrowAsync<ResourceNotFoundException>();
+    }
+
+    // ── Registration ─────────────────────────────────────────────────────────────────────────────────
+
+    [DynamoFact]
+    public async Task UseDynamoDb_writes_and_reads_through_the_apps_own_client()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(_client);
+        services.AddPaySignal(new ConfigurationBuilder().Build())
+            .AddAdmin(admin => admin.UseDynamoDb(_table, options => options.CreateTableIfMissing = true));
+        await using var provider = services.BuildServiceProvider();
+
+        await provider.GetRequiredService<IWebhookLog>().WriteAsync(Entry("e1", DateTimeOffset.UtcNow));
+        var page = await provider.GetRequiredService<IWebhookLogReader>().ListAsync(DeliveryFilter.All, null, 25);
+
+        page.Entries.Should().ContainSingle().Which.Id.Should().Be("e1");
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}

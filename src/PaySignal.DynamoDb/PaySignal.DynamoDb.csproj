@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>PaySignal.DynamoDb</PackageId>
+    <!-- In step with PaySignal's own version: the two are packed and vendored together. -->
+    <Version>0.3.0</Version>
+    <Authors>paysignal</Authors>
+    <Description>Keeps PaySignal's delivery log, which its admin area lists, in a DynamoDB table. A package of its own so PaySignal itself takes no AWS dependency.</Description>
+    <RepositoryUrl>https://github.com/paysignal/paysignal-dotnet</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="AWSSDK.DynamoDBv2" Version="3.7.513.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PaySignal\PaySignal.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PaySignal.DynamoDb.Tests" />
+  </ItemGroup>
+
+</Project>

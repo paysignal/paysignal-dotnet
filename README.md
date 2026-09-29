@@ -5,20 +5,28 @@ provider's webhook, turns it into a neutral signal, and calls your handlers. It 
 app needs to the provider: start a checkout, open the customer portal, read a transaction, cancel a
 subscription.
 
-**It stores nothing.** No event log, no subscription state, no dedupe. The app records what it wants; the
-library logs ids and codes only.
+**It stores nothing by default.** No subscription state, no dedupe. The app records what it wants; the
+library logs ids and codes only. The one opt-in exception is the delivery log behind the
+[admin area](#admin-area), which an app turns on by naming a store for it.
 
 Paddle is supported. Stripe is planned. The browser side is [`@paysignal/ui`](https://github.com/paysignal/paysignal-ui).
 
-## Package
+## Packages
 
-One package, `PaySignal`, for net8.0 and later:
+Two packages, for net8.0 and later. `PaySignal` is everything but the delivery log's DynamoDB store:
 
 | Namespace | What it is |
 |---|---|
-| `PaySignal` | The signals, the handler and provider interfaces, the dispatcher, `IPaySignal` |
-| `PaySignal.AspNetCore` | `MapPaySignal`, the webhook route, and `WebhookRequestReader` for apps that mount the receiver themselves |
+| `PaySignal` | The signals, the handler and provider interfaces, the dispatcher, `IPaySignal`, `IWebhookDelivery` |
+| `PaySignal.AspNetCore` | `MapPaySignal`, the webhook route, `WebhookRequestReader` for apps that mount the receiver themselves, and `AddAdmin` |
+| `PaySignal.Log` | The delivery log's entry and the two interfaces a store implements |
+| `PaySignal.Setup` | What a provider's setup check reports, and the interface it implements |
+| `PaySignal.Reconciliation` | What a provider's reconciliation check reports, and the interface it implements |
+| `PaySignal.TestEvents` | The interface a provider implements to send a test event |
 | `PaySignal.Paddle` | `PaddleProvider`, the only code that names Paddle |
+
+`PaySignal.DynamoDb` adds `UseDynamoDb`, which keeps the delivery log in a DynamoDB table. It is a package
+of its own so an app that keeps no log takes no AWS dependency.
 
 A provider lives in a folder of its own and nothing outside it may name it; `ProviderIsolationTests`
 enforces that. So when a second provider arrives, either can be split into a package of its own without
@@ -96,9 +104,211 @@ call with a 403 `forbidden` even though the key is valid. PaySignal's calls need
 | `GetPurchaseAsync` | `transaction.read`, which `transaction.write` includes |
 | `CreatePortalSessionAsync` | `customer_portal_session.write` |
 | `CancelSubscriptionAsync` | `subscription.read` and `subscription.write` |
+| The admin area's Setup page | `notification_setting.read` |
+| The admin area's Reconciliation page | `notification_setting.read`, `notification.read` |
+| The admin area's Send test event page | `notification_setting.read`, `notification_simulation.write`, `notification_simulation.read` |
 
 The 403 names the permission the call needed. The keys are made in the dashboard under Developer tools,
 Authentication, one for the sandbox and one for live.
+
+### Paddle notification destination
+
+Paddle only calls the webhook for events a destination is explicitly subscribed to — an unsubscribed event
+is never sent, not sent and refused, so nothing in this library or its log can catch the gap. Create one
+destination per environment (Developer tools, Notifications), pointed at `{prefix}/webhook/paddle`, where
+`{prefix}` is what the app passed to `MapPaySignal` (`paysignal` if it took the default), and subscribe it
+to exactly:
+
+| Event | Read as | Needed for |
+|---|---|---|
+| `transaction.completed` | `Purchased` or `Renewed` | Every checkout and every recurring charge |
+| `subscription.updated` | `RenewalChanged` | A scheduled cancel or its removal — this is where switching renewal off actually shows up, potentially a year before `subscription.canceled` |
+| `subscription.canceled` | `Ended` | The subscription terminating at the end of its term (or immediately, if cancelled that way) |
+| `adjustment.created` | `ChargedBack`, `ChargebackReversed`, or `Refunded` | Chargebacks and their reversals, which arrive already approved; also a refund that a sandbox account completes instantly, with no separate approval step |
+| `adjustment.updated` | `Refunded` | A refund becoming approved, when that is a separate step from its creation |
+
+Subscribe to both `adjustment.created` and `adjustment.updated` even though a refund usually needs only one
+of them: which one carries the approval depends on the account and, in test mode, is often immediate. The
+reader in `PaddleEvents` treats the two identically and decides from the payload's own `status`, not from
+which event delivered it, so there is no cost to having both checked.
+
+The copy button next to the destination's secret key is `WebhookSecret`.
+
+## Admin area
+
+An opt-in page for the app's staff at `{prefix}/admin`, mapped by the same `MapPaySignal` call: Pulse
+(counts), Deliveries (the log), Reconciliation (the provider's account against the log), Setup (the
+provider's webhook settings, live), and Send test event (a live simulated delivery). The page is embedded
+in the package: the app writes no UI, and opens it in a new tab from a link in its own admin.
+
+```csharp
+builder.Services
+    .AddPaySignal(builder.Configuration)
+    .AddPaddle()
+    .AddAdmin(admin => admin
+        .AllowAccess(context => ValueTask.FromResult(IsStaff(context.User)))
+        .TokenFrom("/authstack/refresh")              // only for an app that keeps its token in memory
+        .UseDynamoDb("webhook-log")                   // using PaySignal.DynamoDb;
+        .LinkTo("license", "/admin/licenses/{id}"));
+
+app.MapPaySignal();   // also maps /paysignal/admin
+```
+
+- **`AllowAccess`** is the only access decision, run on every call the page makes. It sees
+  `HttpContext.User` as the app's own authentication set it; PaySignal keeps no session, cookie or key of
+  its own. Nothing is mapped without it. Never "any signed-in user": the log spans every customer.
+- **`TokenFrom(url)`** is for an app that holds its access token in browser memory rather than a cookie.
+  The page, a new tab with nothing in memory, POSTs to that same-origin URL, keeps the token from the
+  answer (`accessToken` by default) and sends it as a bearer token. A cookie-based app leaves it out.
+- **`UseDynamoDb(table)`** turns on the delivery log. Without a store the page still opens and says the
+  log is off.
+
+### The Setup page
+
+Checks this app's settings against the provider account, live, each time it is opened or told to check
+again. It reads only (for Paddle, one `GET /notification-settings`, which needs `notification_setting.read`)
+and stores nothing. For Paddle:
+
+- the API key is set, and it and `ApiUrl` are for the same environment;
+- `WebhookSecret` is set;
+- a URL destination points at this app's webhook path, `{prefix}/webhook/paddle`. Only the path is
+  compared: behind a CDN or gateway the app may not see the host Paddle calls. When none does, it lists
+  where the account's destinations do point, which is how a mistyped path shows;
+- for each destination that does: it is active, it receives real events (`traffic_source` is `platform`
+  or `all`, not `simulation` only), it is subscribed to all five events PaySignal maps (the missing ones
+  listed), it sends version 1 payloads, and whether it signs with this app's `WebhookSecret`. Events it is
+  subscribed to that PaySignal does not map are listed as information: they arrive and are logged as
+  ignored.
+
+The destination that signs with this app's secret is the one its deliveries come from, and is listed
+first. One account often has a destination per environment (local, pre), each with its own secret, so
+another secret is expected on the others; it is a problem only when no destination has this app's.
+Secrets are compared in constant time and never returned or shown. A refused or failed call is reported
+on the page, with the permission it needed.
+
+A provider takes part by implementing `IProviderSetupCheck` (`PaySignal.Setup`); `AddPaddle` registers
+Paddle's.
+
+### The delivery log
+
+One entry per delivery *attempt*, written after the handlers run: a failed attempt and its retry are two
+entries, and nothing is updated in place. An entry holds the provider, when it arrived, the outcome
+(`accepted`, `ignored`, `rejected`, `unknown-provider` or `handler-failed`), the event's id, type and time,
+the signal it raised, the payment's ids, each handler's outcome, and the app's records the handlers linked.
+Ids and codes only, as in the log lines: never the body, a signature, an email or an amount. A handler's
+failure is kept as its exception's type, never its message. A rejected delivery keeps no event id, since
+its body is unverified and is not read.
+
+A failed log write is logged as an error and never changes the webhook's answer: the provider must not
+redeliver an event because the log failed.
+
+**The DynamoDB table** is the app's to create, in its own infrastructure: a running service should not
+hold `dynamodb:CreateTable`. One table, no secondary indexes:
+
+| | |
+|---|---|
+| Partition key | `pk`, string |
+| Sort key | `sk`, string |
+| Time to live | `expiresAt` |
+| Billing | on demand suits it |
+
+```ts
+new dynamodb.Table(this, 'PaySignalLog', {
+    tableName: 'myapp-paysignal-log',
+    partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING },
+    sortKey: { name: 'sk', type: dynamodb.AttributeType.STRING },
+    billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+    timeToLiveAttribute: 'expiresAt',
+});
+```
+
+The service needs `dynamodb:BatchWriteItem` and `dynamodb:Query` on it (CDK's `grantReadWriteData`
+covers both). The store uses the app's registered `IAmazonDynamoDB`, so the app's region, credentials and
+endpoint apply, or the SDK's default client when there is none.
+
+Each entry is written whole under every key a filter reads it by — every delivery by month of arrival, and
+by event, transaction, subscription, customer, link type and linked record — so every page of the log is
+one query. A purchase carrying an event, transaction, subscription and customer id and one link is seven
+small items. Entries expire after 90 days
+(`dynamo => dynamo.Retention = …` to change it). `dynamo => dynamo.CreateTableIfMissing = true` creates the
+table on first use, for local development only.
+
+`UseInMemoryLog()` keeps the log in the process instead, for tests and trying the page out; it is lost on
+restart. An app can supply its own store with `UseLog(services => new MyLog(…))`, implementing
+`IWebhookLog` (write) and `IWebhookLogReader` (read).
+
+**Unauthenticated requests write entries too**: a rejected or misaddressed delivery is exactly what the
+log is for. Anyone who can reach the webhook URL can therefore add entries; the time to live bounds the
+table, and a flood is for the app's rate limiting or WAF.
+
+### Linking deliveries to the app's records
+
+A handler can name the record it touched, so the log can list every delivery for that record:
+
+```csharp
+public sealed class GrantAccess(IWebhookDelivery delivery, Licenses licenses) : IPaymentHandler<Purchased>
+{
+    public async Task HandleAsync(Purchased signal, CancellationToken cancellationToken)
+    {
+        var license = await licenses.GrantAsync(signal, cancellationToken);
+        delivery.Link("license", license.Number);
+    }
+}
+```
+
+The type is a short lowercase token and the id is the app's own; PaySignal interprets neither. The page
+filters by either (every licence-linked delivery, or this licence's), and `LinkTo(type, "/path/{id}")` gives
+a type a page in the app to open. At most 10 links a delivery; more are left out with a warning rather
+than failing the handler. Without a log, linking does nothing.
+
+The links are made while the handlers run, so they reach the log only with the default dispatcher, which
+runs the handlers inside the webhook request. An app whose own `ISignalDispatcher` queues the signal logs
+the delivery with no handler outcomes and no links.
+
+### The Reconciliation page
+
+The incident this admin area exists for, caught automatically: the provider's own account against this
+app's delivery log, over the last 7 days, live. Needs a log (see above); without one the page says so. For
+Paddle: `GET /events` (which events happened, `notification.read`) and `GET /notifications` (what it says
+it sent this app's destination — the one matching this app's `WebhookSecret`, the same match Setup uses).
+Four things are flagged:
+
+- an event that happened but no notification for it was ever sent to this app's destination — usually,
+  the destination is not subscribed to that event type;
+- a notification the provider marked delivered with no matching entry in the log — it went somewhere else,
+  or never reached this app, which is the actual incident that started this feature;
+- a delivery that arrived and was rejected, straight from the log (a bad secret or a stale timestamp,
+  most often);
+- a delivery that arrived and raised a signal, but a handler failed, also straight from the log.
+
+An event or a notification within the last five minutes is not flagged yet — ordinary delivery lag, not a
+mismatch. When more than one destination signs with this app's secret, or none does, reconciliation cannot
+tell which one is this app's and says to fix Setup first, the same way Setup itself would already be
+flagging it. A provider takes part by implementing `IProviderReconciliationCheck` (`PaySignal.Reconciliation`);
+`AddPaddle` registers Paddle's.
+
+### The Pulse page
+
+Counts, not money — the provider's own dashboard already covers revenue; Pulse exists for what that
+dashboard cannot show, the gap Reconciliation catches. Reads the log only: deliveries per day for the last
+two weeks (by outcome and by signal), the time since the last delivery of any kind, and how long delivery
+usually takes after the provider says an event happened (average and longest, over deliveries that carry a
+time to compare — a rejected or unknown-provider entry does not). A log large enough to fill this page in
+one pass shows a note that the counts are a lower bound rather than reading it in full.
+
+### Sending a test event
+
+Fires a real, provider-generated event at this app's own destination and waits briefly for the provider's
+own verdict on the delivery — the manual end-to-end check from the incident this admin area exists for,
+automated. For Paddle: creates a notification simulation
+(`POST /simulations`, `notification_simulation.write`), runs it
+(`POST /simulations/{id}/runs`, same permission), and polls its result
+(`GET /simulations/{id}/runs/{id}/events`, `notification_simulation.read`) for up to 10 seconds. The
+simulated payload is the provider's own demo data, not this app's, so it usually arrives and is logged as
+`ignored` rather than raising a signal: this proves delivery and verification work, not the business logic
+behind a real purchase. When the log is on and the event carries an id, the page offers to open it straight
+on Deliveries. A provider takes part by implementing `IProviderTestEventSender` (`PaySignal.TestEvents`);
+`AddPaddle` registers Paddle's.
 
 ## Logging
 
@@ -113,6 +323,8 @@ from the log alone. It logs ids and codes: never the body, a signature, an email
 | Error | `paddle Purchased evt_… txn=… sub=…: MyHandler failed.`, with the exception | A handler threw. The webhook answers 500 and Paddle redelivers. |
 | Warning | `Rejected paddle webhook (Mismatch): …` | Verification failed. The reason is `SecretNotConfigured`, `NoSignature`, `Malformed`, `Stale` or `Mismatch`. |
 | Warning | `Webhook addressed to stripe, which is not a registered provider.` | The route named a provider that is not registered. |
+| Error | `Could not write the paddle delivery of evt_… to the delivery log. The webhook's answer is unchanged.`, with the exception | The delivery log's store failed. Only with the admin area's log on. |
+| Warning | `A handler linked more than 10 records to one delivery; license L-… is left out of the delivery log.` | A handler called `IWebhookDelivery.Link` past the cap. |
 
 `evt_…` is Paddle's event id, the one in its notification log, so a line here matches a delivery there. A
 provider that verifies an event but has nothing to raise returns `WebhookOutcome.Ignored(reason)`, and the
@@ -130,10 +342,18 @@ reports as the same refusal as a key without the permission. It never repeats th
 dotnet build PaySignal.sln -c Release
 dotnet test  PaySignal.sln -c Release
 dotnet pack  src/PaySignal/PaySignal.csproj -c Release -o nupkg
+dotnet pack  src/PaySignal.DynamoDb/PaySignal.DynamoDb.csproj -c Release -o nupkg
 ```
 
-The version is set in `src/PaySignal/PaySignal.csproj`. It is `0.x`: the interface has been drawn from one
-provider and is not settled. Not published yet.
+The DynamoDB store's tests run against DynamoDB Local at `DYNAMODB_URL` (http://localhost:8000 by
+default) and skip when it is not reachable, except in CI, where CI starts one and a missing one fails the
+build. Each test uses a table of its own and drops it afterwards.
+
+The admin page is a frozen copy of `@paysignal/ui`'s admin bundle in `src/PaySignal/Admin/wwwroot`; run
+`npm run build:admin` there to refresh it.
+
+The version is set in `src/PaySignal/PaySignal.csproj`, and `PaySignal.DynamoDb` keeps in step with it. It
+is `0.x`: the interface has been drawn from one provider and is not settled. Not published yet.
 
 ## Contract
 

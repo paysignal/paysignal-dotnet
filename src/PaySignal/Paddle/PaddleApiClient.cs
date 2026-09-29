@@ -32,6 +32,73 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
     public async Task<JsonElement> SendAsync(
         HttpMethod method, string path, JsonNode? body, string operation, string permission, CancellationToken cancellationToken)
     {
+        var root = await SendForRootAsync(method, path, body, operation, permission, cancellationToken).ConfigureAwait(false);
+        return root.ObjectOf("data") is { } data ? data : default;
+    }
+
+    /// <summary>
+    /// Every entity of a list endpoint, page by page. Pages by the last id seen rather than following
+    /// Paddle's <c>next</c> link: that link is a full URL, and the key must never be sent anywhere but
+    /// the configured API.
+    /// </summary>
+    /// <param name="path">The list's path, with no query string.</param>
+    /// <param name="operation">What the call is for, in words, for the error message.</param>
+    /// <param name="permission">The API key permission the call needs, named in the error on a 403.</param>
+    /// <param name="cancellationToken">Cancels the calls.</param>
+    /// <param name="query">
+    /// Extra query parameters, such as filtering by event type or date range. Values are escaped; a
+    /// caller that wants Paddle's array-filter form (such as <c>event_type</c>) joins the values with
+    /// commas itself.
+    /// </param>
+    /// <exception cref="PaySignalException">Paddle is not configured, refused a call, or sent a reply that is not JSON.</exception>
+    public async Task<IReadOnlyList<JsonElement>> ListAsync(
+        string path, string operation, string permission, CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? query = null)
+    {
+        // A list of more than a few pages is not something any of PaySignal's reads expects; the cap
+        // keeps a Paddle that always says "has more" from looping for ever.
+        const int maxPages = 10;
+
+        var extraQuery = query is null
+            ? string.Empty
+            : string.Concat(query.Select(pair => $"&{pair.Key}={Uri.EscapeDataString(pair.Value)}"));
+
+        var entities = new List<JsonElement>();
+        string? after = null;
+
+        for (var page = 0; page < maxPages; page++)
+        {
+            var pageQuery = after is null
+                ? $"?per_page=200{extraQuery}"
+                : $"?per_page=200&after={Uri.EscapeDataString(after)}{extraQuery}";
+            var root = await SendForRootAsync(HttpMethod.Get, path + pageQuery, body: null, operation, permission, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("data", out var data)
+                || data.ValueKind != JsonValueKind.Array)
+            {
+                throw new PaySignalException($"Paddle's reply to {operation} had no list in it.");
+            }
+
+            entities.AddRange(data.EnumerateArray());
+
+            var hasMore = root.ObjectOf("meta")?.ObjectOf("pagination") is { } pagination
+                && pagination.TryGetProperty("has_more", out var more)
+                && more.ValueKind == JsonValueKind.True;
+            after = entities.Count > 0 ? entities[^1].TextOf("id") : null;
+
+            if (!hasMore || after is null)
+                break;
+        }
+
+        return entities;
+    }
+
+    /// <summary>The whole reply, parsed and detached from its document.</summary>
+    private async Task<JsonElement> SendForRootAsync(
+        HttpMethod method, string path, JsonNode? body, string operation, string permission, CancellationToken cancellationToken)
+    {
         if (string.IsNullOrWhiteSpace(options.Value.ApiKey))
         {
             throw new PaySignalException(
@@ -68,7 +135,7 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
         try
         {
             using var document = JsonDocument.Parse(responseBody);
-            return document.RootElement.ObjectOf("data") is { } data ? data.Clone() : default;
+            return document.RootElement.Clone();
         }
         catch (JsonException exception)
         {
@@ -81,7 +148,7 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
     /// <c>_sdbx_</c> and a live key made since May 2025 contains <c>_live_</c>; an older live key has neither
     /// and is never called a mismatch. Reads the key, and never repeats any of it.
     /// </summary>
-    private static string? EnvironmentMismatch(string? apiKey, string host)
+    internal static string? EnvironmentMismatch(string? apiKey, string host)
     {
         if (string.IsNullOrEmpty(apiKey))
             return null;

@@ -11,7 +11,7 @@
       The real version, not a placeholder: a consumer that vendors a packed .nupkg (the portal does)
       asks for exactly this number, so the two must not drift.
     -->
-    <Version>0.1.5</Version>
+    <Version>0.3.0</Version>
     <Authors>paysignal</Authors>
     <Description>Brings a payment provider's webhook into an ASP.NET Core app as neutral signals, and starts checkout and the customer portal from the app. Paddle today. Stores nothing.</Description>
     <RepositoryUrl>https://github.com/paysignal/paysignal-dotnet</RepositoryUrl>
@@ -30,6 +30,18 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="PaySignal.Tests" />
+  </ItemGroup>
+
+  <!--
+    The admin page and its assets: a frozen copy of @paysignal/ui's dist/admin, refreshed by its
+    build:admin script (Admin/wwwroot/version.txt is the stamp). LogicalName gives forward-slash
+    resource names, the same on every build machine, instead of MSBuild's dot-mangled default, so
+    AdminEndpoints can look each file up directly.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="Admin\wwwroot\**\*">
+      <LogicalName>paysignal-admin/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
 </Project>

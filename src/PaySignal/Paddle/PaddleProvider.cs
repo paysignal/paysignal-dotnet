@@ -51,10 +51,17 @@ public sealed class PaddleProvider : IPaymentProvider
 
         try
         {
-            var signal = PaddleEvents.Read(request.Body);
-            return Task.FromResult(signal is null
-                ? WebhookOutcome.Ignored(PaddleEvents.WhyIgnored(request.Body))
-                : WebhookOutcome.Accepted(signal));
+            using var document = JsonDocument.Parse(request.Body);
+            var root = document.RootElement;
+
+            var signal = PaddleEvents.Read(root);
+            var outcome = signal is null
+                ? WebhookOutcome.Ignored(PaddleEvents.WhyIgnored(root))
+                : WebhookOutcome.Accepted(signal);
+
+            // Named for an ignored event too: it is the one a person most needs to find by id.
+            return Task.FromResult(outcome.WithEvent(
+                root.TextOf("event_id"), root.TextOf("event_type"), root.TimeOf("occurred_at")));
         }
         catch (JsonException)
         {

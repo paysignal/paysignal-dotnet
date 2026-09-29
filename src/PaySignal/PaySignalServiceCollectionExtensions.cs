@@ -26,6 +26,10 @@ public static class PaySignalServiceCollectionExtensions
         services.TryAddScoped<IPaySignal, PaySignalService>();
         services.TryAddScoped<IWebhookReceiver, WebhookReceiver>();
 
+        // One per request, shared by the handlers that link records and the receiver that logs them.
+        services.TryAddScoped<WebhookDelivery>();
+        services.TryAddScoped<IWebhookDelivery>(provider => provider.GetRequiredService<WebhookDelivery>());
+
         // Replaceable: an app that queues instead of running handlers inline registers its own first.
         services.TryAddScoped<ISignalDispatcher, InlineSignalDispatcher>();
 

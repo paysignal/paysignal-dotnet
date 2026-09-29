@@ -16,15 +16,25 @@ internal static class PaddleEvents
     public const string PlanKey = "plan";
 
     /// <summary>
+    /// The events <see cref="Read"/> turns into signals: the ones a notification destination must be
+    /// subscribed to, since Paddle never sends an event a destination is not subscribed to.
+    /// </summary>
+    public static readonly IReadOnlyList<string> MappedEvents =
+    [
+        "transaction.completed",
+        "subscription.updated",
+        "subscription.canceled",
+        "adjustment.created",
+        "adjustment.updated",
+    ];
+
+    /// <summary>
     /// The signal for a webhook body, or null when the event is not one the app hears about, or
     /// lacks the fields it needs to be acted on.
     /// </summary>
-    /// <exception cref="JsonException">The body is not JSON.</exception>
-    public static PaymentSignal? Read(string body)
+    /// <param name="root">The parsed body.</param>
+    public static PaymentSignal? Read(JsonElement root)
     {
-        using var document = JsonDocument.Parse(body);
-        var root = document.RootElement;
-
         if (root.ObjectOf("data") is not { } data)
             return null;
 
@@ -55,12 +65,9 @@ internal static class PaddleEvents
     /// reason such an event raises nothing. Event names, ids and Paddle's own status words only,
     /// never anything of the buyer's.
     /// </summary>
-    /// <exception cref="JsonException">The body is not JSON.</exception>
-    public static string WhyIgnored(string body)
+    /// <param name="root">The parsed body.</param>
+    public static string WhyIgnored(JsonElement root)
     {
-        using var document = JsonDocument.Parse(body);
-        var root = document.RootElement;
-
         var eventType = root.TextOf("event_type");
         var label = $"{eventType ?? "(no event_type)"} {root.TextOf("event_id") ?? "(no event_id)"}";
 

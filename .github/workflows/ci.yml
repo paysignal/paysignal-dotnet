@@ -9,6 +9,15 @@ jobs:
   build-and-test:
     name: Build & test
     runs-on: ubuntu-latest
+
+    # The delivery log's DynamoDB tests run against this. They skip on a machine without one, but not
+    # here: GitHub sets CI, and with it a missing database fails the build instead.
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports:
+          - 8000:8000
+
     steps:
       - uses: actions/checkout@v4
 
@@ -26,7 +35,11 @@ jobs:
 
       - name: Test
         run: dotnet test PaySignal.sln -c Release --no-build
+        env:
+          DYNAMODB_URL: http://localhost:8000
 
-      # Proves the package still packs; nothing is published from here.
+      # Proves the packages still pack; nothing is published from here.
       - name: Pack
-        run: dotnet pack src/PaySignal/PaySignal.csproj -c Release --no-build -o nupkg
+        run: |
+          dotnet pack src/PaySignal/PaySignal.csproj -c Release --no-build -o nupkg
+          dotnet pack src/PaySignal.DynamoDb/PaySignal.DynamoDb.csproj -c Release --no-build -o nupkg
