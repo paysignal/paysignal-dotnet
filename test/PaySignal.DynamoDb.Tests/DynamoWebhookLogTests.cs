@@ -13,7 +13,10 @@ namespace PaySignal.DynamoDb.Tests;
 /// <summary>Against DynamoDB Local, each test in a table of its own that is dropped afterwards.</summary>
 public sealed class DynamoWebhookLogTests : IAsyncLifetime
 {
-    private static readonly DateTimeOffset Now = new(2026, 9, 28, 12, 0, 0, TimeSpan.Zero);
+    // Far ahead of the real clock on purpose. DynamoDB Local deletes items whose expiresAt the real clock has
+    // passed, in a sweep a few seconds after they are written, so an entry dated a retention behind it could
+    // vanish between a test's write and its read.
+    private static readonly DateTimeOffset Now = new(2100, 9, 28, 12, 0, 0, TimeSpan.Zero);
 
     private readonly IAmazonDynamoDB _client = LocalDynamo.Client();
     private readonly string _table = LocalDynamo.NewTableName();
@@ -142,7 +145,7 @@ public sealed class DynamoWebhookLogTests : IAsyncLifetime
     {
         var log = Log();
         await log.WriteAsync(Entry("september", Now));
-        await log.WriteAsync(Entry("july", new DateTimeOffset(2026, 7, 3, 9, 0, 0, TimeSpan.Zero)));
+        await log.WriteAsync(Entry("july", new DateTimeOffset(2100, 7, 3, 9, 0, 0, TimeSpan.Zero)));
 
         var page = await log.ListAsync(DeliveryFilter.All, null, 25);
 
@@ -154,8 +157,8 @@ public sealed class DynamoWebhookLogTests : IAsyncLifetime
     {
         var log = Log();
         await log.WriteAsync(Entry("september", Now));
-        await log.WriteAsync(Entry("august", new DateTimeOffset(2026, 8, 30, 9, 0, 0, TimeSpan.Zero)));
-        await log.WriteAsync(Entry("july", new DateTimeOffset(2026, 7, 3, 9, 0, 0, TimeSpan.Zero)));
+        await log.WriteAsync(Entry("august", new DateTimeOffset(2100, 8, 30, 9, 0, 0, TimeSpan.Zero)));
+        await log.WriteAsync(Entry("july", new DateTimeOffset(2100, 7, 3, 9, 0, 0, TimeSpan.Zero)));
 
         var first = await log.ListAsync(DeliveryFilter.All, null, 1);
         var second = await log.ListAsync(DeliveryFilter.All, first.NextCursor, 1);

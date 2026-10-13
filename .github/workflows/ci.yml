@@ -8,7 +8,7 @@ on:
 jobs:
   build-and-test:
     name: Build & test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     # The delivery log's DynamoDB tests run against this. They skip on a machine without one, but not
     # here: GitHub sets CI, and with it a missing database fails the build instead.
@@ -19,11 +19,11 @@ jobs:
           - 8000:8000
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # The library targets net8.0 so apps on 8 or later can take it; the tests run on 10.
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.x'
 
