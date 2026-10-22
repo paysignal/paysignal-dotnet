@@ -481,8 +481,8 @@ var PaySignalAdmin = (function (exports) {
         // ── Rendering ────────────────────────────────────────────────────────────────────────────────────
         render() {
             return b `
-            <div class="rl-stack rl-gap-l">
-                <div class="rl-stack rl-gap-s">
+            <div class="rl-column rl-gap-l">
+                <div class="rl-column rl-gap-s">
                     <h1>Deliveries</h1>
                     <p class="admin-lede">
                         Every webhook delivery attempt, newest first. A failed attempt and its retry are two rows;
@@ -498,8 +498,8 @@ var PaySignalAdmin = (function (exports) {
             const kind = FILTER_KINDS.find(k => k.kind === this._formKind) ?? FILTER_KINDS[0];
             const isLink = this._formKind === 'link';
             return b `
-            <div class="rl-stack rl-gap-s">
-                <form class="admin-filter rl-cluster rl-gap-s" @submit=${this._onSubmit}>
+            <div class="rl-column rl-gap-s">
+                <form class="admin-filter rl-row rl-gap-s" @submit=${this._onSubmit}>
                     <select aria-label="Filter by" .value=${this._formKind} @change=${this._onKindChange}>
                         ${FILTER_KINDS.map(k => b `
                             <option value=${k.kind} ?selected=${k.kind === this._formKind}>${k.label}</option>
@@ -540,7 +540,7 @@ var PaySignalAdmin = (function (exports) {
                     return b `<p>Loading…</p>`;
                 case 'log-off':
                     return b `
-                    <div class="admin-notice rl-stack rl-gap-s">
+                    <div class="admin-notice rl-column rl-gap-s">
                         <strong>The delivery log is off.</strong>
                         <span>
                             Deliveries are listed once the app names a store for them in <code>AddAdmin</code>,
@@ -560,7 +560,7 @@ var PaySignalAdmin = (function (exports) {
         }
         _table() {
             return b `
-            <div class="rl-stack rl-gap-l">
+            <div class="rl-column rl-gap-l">
                 <div class="admin-table-wrap">
                     <table class="admin-table">
                         <thead>
@@ -578,7 +578,7 @@ var PaySignalAdmin = (function (exports) {
                         </tbody>
                     </table>
                 </div>
-                <div class="admin-pagination rl-cluster rl-gap-s">
+                <div class="admin-pagination rl-row rl-gap-s">
                     <button type="button" ?disabled=${this._pageIndex === 0} @click=${this._previousPage}>Previous</button>
                     <button type="button" ?disabled=${this._next === null} @click=${this._nextPage}>Next</button>
                 </div>
@@ -616,7 +616,7 @@ var PaySignalAdmin = (function (exports) {
             if (entry.rejection)
                 return b `<span class="admin-danger">${rejectionLabel(entry.rejection)}</span>`;
             return b `
-            <div class="rl-stack">
+            <div class="rl-column">
                 <span>${entry.eventType ?? '—'}</span>
                 ${n(entry.eventId, id => b `<span class="admin-mono admin-muted">${id}</span>`)}
             </div>
@@ -634,7 +634,7 @@ var PaySignalAdmin = (function (exports) {
             if (links.length === 0)
                 return b `<span class="admin-muted">—</span>`;
             return b `
-            <div class="rl-cluster rl-gap-xs">
+            <div class="rl-row rl-gap-xs">
                 ${links.map(link => b `
                     <button type="button" class="admin-chip" title="Show every delivery for ${link.type} ${link.id}"
                         @click=${(e) => this._filterByLink(e, link)}>
@@ -656,7 +656,7 @@ var PaySignalAdmin = (function (exports) {
         _detail(entry) {
             const refs = entry.refs;
             return b `
-            <dl class="admin-detail rl-stack rl-gap-s">
+            <dl class="admin-detail rl-column rl-gap-s">
                 ${this._field('Provider', b `${entry.provider}`)}
                 ${n(entry.eventId, id => this._field('Event', b `
                     ${this._idButton('event', id)}
@@ -673,7 +673,7 @@ var PaySignalAdmin = (function (exports) {
                 ${n(entry.rejection, rejection => this._field('Rejected', b `<span class="admin-danger">${rejectionLabel(rejection)}</span>`))}
                 ${n(entry.detail, detail => this._field('Detail', b `${detail}`))}
                 ${n(entry.handlers.length > 0, () => this._field('Handlers', b `
-                    <ul class="admin-detail__list rl-stack rl-gap-xs">
+                    <ul class="admin-detail__list rl-column rl-gap-xs">
                         ${entry.handlers.map(h => b `
                             <li>
                                 <span class="admin-mono">${h.handler}</span>
@@ -685,9 +685,9 @@ var PaySignalAdmin = (function (exports) {
                     </ul>
                 `))}
                 ${n(entry.links.length > 0, () => this._field('Linked', b `
-                    <ul class="admin-detail__list rl-stack rl-gap-xs">
+                    <ul class="admin-detail__list rl-column rl-gap-xs">
                         ${entry.links.map(link => b `
-                            <li class="rl-cluster rl-gap-s">
+                            <li class="rl-row rl-gap-s">
                                 <button type="button" class="admin-chip" @click=${(e) => this._filterByLink(e, link)}>
                                     ${link.type} <span class="admin-mono">${link.id}</span>
                                 </button>
@@ -704,9 +704,9 @@ var PaySignalAdmin = (function (exports) {
         }
         _field(label, value) {
             return b `
-            <div class="rl-flank rl-gap-m">
+            <div class="rl-row rl-gap-m">
                 <dt class="admin-detail__label">${label}</dt>
-                <dd>${value}</dd>
+                <dd class="rl-width-fill">${value}</dd>
             </div>
         `;
         }
@@ -826,8 +826,8 @@ var PaySignalAdmin = (function (exports) {
         }
         render() {
             return b `
-            <div class="rl-stack rl-gap-l">
-                <div class="rl-stack rl-gap-s">
+            <div class="rl-column rl-gap-l">
+                <div class="rl-column rl-gap-s">
                     <h1>Pulse</h1>
                     <p class="admin-lede">
                         Deliveries over the last two weeks: counts only, never money — the provider's own dashboard
@@ -845,7 +845,7 @@ var PaySignalAdmin = (function (exports) {
                     return b `<p>Loading…</p>`;
                 case 'log-off':
                     return b `
-                    <div class="admin-notice rl-stack rl-gap-s">
+                    <div class="admin-notice rl-column rl-gap-s">
                         <strong>The delivery log is off.</strong>
                         <span>Pulse reads the log for its counts, so it needs one — see Deliveries.</span>
                     </div>
@@ -858,16 +858,16 @@ var PaySignalAdmin = (function (exports) {
         }
         _loaded(report) {
             return b `
-            <div class="rl-stack rl-gap-l">
-                <dl class="admin-detail rl-stack rl-gap-s">
-                    <div class="rl-flank rl-gap-m">
+            <div class="rl-column rl-gap-l">
+                <dl class="admin-detail rl-column rl-gap-s">
+                    <div class="rl-row rl-gap-m">
                         <dt class="admin-detail__label">Last delivery</dt>
-                        <dd>${report.lastDeliveryAt ? sinceText(report.lastDeliveryAt) : b `<span class="admin-muted">Never</span>`}</dd>
+                        <dd class="rl-width-fill">${report.lastDeliveryAt ? sinceText(report.lastDeliveryAt) : b `<span class="admin-muted">Never</span>`}</dd>
                     </div>
                     ${report.lag ? b `
-                        <div class="rl-flank rl-gap-m">
+                        <div class="rl-row rl-gap-m">
                             <dt class="admin-detail__label">Arrival lag</dt>
-                            <dd>
+                            <dd class="rl-width-fill">
                                 ${durationText(report.lag.averageSeconds)} on average, up to ${durationText(report.lag.maxSeconds)}
                                 <span class="admin-muted"> · ${report.lag.count} deliveries carried a time to compare</span>
                             </dd>
@@ -886,7 +886,7 @@ var PaySignalAdmin = (function (exports) {
             return b `
             <div class="admin-pulse-chart rl-nowrap-scroll rl-gap-xs rl-align-end" role="img" aria-label="Deliveries per day">
                 ${days.map(day => b `
-                    <div class="admin-pulse-col rl-stack rl-gap-xs rl-align-center" title=${dayDetail(day)}>
+                    <div class="admin-pulse-col rl-column rl-gap-xs rl-align-center" title=${dayDetail(day)}>
                         <span class="admin-pulse-col__count admin-muted">${day.total || ''}</span>
                         ${this._bar(day.total, max)}
                         <span class="admin-pulse-col__label admin-muted">${dayLabel(day.date)}</span>
@@ -1013,9 +1013,9 @@ var PaySignalAdmin = (function (exports) {
         }
         render() {
             return b `
-            <div class="rl-stack rl-gap-l">
-                <div class="rl-stack rl-gap-s">
-                    <div class="rl-split rl-align-center">
+            <div class="rl-column rl-gap-l">
+                <div class="rl-column rl-gap-s">
+                    <div class="rl-row rl-justify-between rl-align-center">
                         <h1>Reconciliation</h1>
                         <button type="button" class="admin-btn" ?disabled=${this._checking} @click=${this._check}>
                             ${this._checking ? 'Checking…' : 'Check again'}
@@ -1037,7 +1037,7 @@ var PaySignalAdmin = (function (exports) {
                     return b `<p>Checking…</p>`;
                 case 'log-off':
                     return b `
-                    <div class="admin-notice rl-stack rl-gap-s">
+                    <div class="admin-notice rl-column rl-gap-s">
                         <strong>The delivery log is off.</strong>
                         <span>Reconciliation compares Paddle's account against the log, so it needs one — see Deliveries.</span>
                     </div>
@@ -1053,13 +1053,13 @@ var PaySignalAdmin = (function (exports) {
         _report(report) {
             const summary = reconciliationSummary(report);
             return b `
-            <section class="rl-stack rl-gap-m" aria-label=${providerName(report.provider)}>
-                <div class="rl-cluster rl-gap-m rl-align-center">
+            <section class="rl-column rl-gap-m" aria-label=${providerName(report.provider)}>
+                <div class="rl-row rl-gap-m rl-align-center">
                     <h2>${providerName(report.provider)}</h2>
                     <span class="admin-badge admin-badge--${statusTone(summary.status)}">${summary.text}</span>
                     <span class="admin-muted">${formatTime(report.windowStart)} – ${formatTime(report.windowEnd)}</span>
                 </div>
-                <div class="admin-card rl-stack rl-gap-m">
+                <div class="admin-card rl-column rl-gap-m">
                     ${this._findings(report.findings)}
                 </div>
                 ${report.flags.length > 0 ? this._flags(report.flags) : A}
@@ -1068,13 +1068,13 @@ var PaySignalAdmin = (function (exports) {
         }
         _findings(findings) {
             return b `
-            <ul class="admin-findings rl-stack rl-gap-m">
+            <ul class="admin-findings rl-column rl-gap-m">
                 ${findings.map(finding => b `
-                    <li class="rl-flank rl-gap-m rl-align-start">
+                    <li class="rl-row rl-gap-m rl-align-start">
                         <span class="admin-finding__status">
                             <span class="admin-badge admin-badge--${statusTone(finding.status)}">${statusLabel(finding.status)}</span>
                         </span>
-                        <div class="rl-stack rl-gap-xs">
+                        <div class="rl-column rl-gap-xs rl-width-fill">
                             <strong>${finding.title}</strong>
                             <span>${finding.detail}</span>
                         </div>
@@ -1165,9 +1165,9 @@ var PaySignalAdmin = (function (exports) {
         }
         render() {
             return b `
-            <div class="rl-stack rl-gap-l">
-                <div class="rl-stack rl-gap-s">
-                    <div class="rl-split rl-align-center">
+            <div class="rl-column rl-gap-l">
+                <div class="rl-column rl-gap-s">
+                    <div class="rl-row rl-justify-between rl-align-center">
                         <h1>Setup</h1>
                         <button type="button" class="admin-btn" ?disabled=${this._checking} @click=${this._check}>
                             ${this._checking ? 'Checking…' : 'Check again'}
@@ -1199,12 +1199,12 @@ var PaySignalAdmin = (function (exports) {
         _report(report) {
             const summary = reportSummary(report);
             return b `
-            <section class="rl-stack rl-gap-m" aria-label=${providerName(report.provider)}>
-                <div class="rl-cluster rl-gap-m rl-align-center">
+            <section class="rl-column rl-gap-m" aria-label=${providerName(report.provider)}>
+                <div class="rl-row rl-gap-m rl-align-center">
                     <h2>${providerName(report.provider)}</h2>
                     <span class="admin-badge admin-badge--${statusTone(summary.status)}">${summary.text}</span>
                 </div>
-                <div class="admin-card rl-stack rl-gap-m">
+                <div class="admin-card rl-column rl-gap-m">
                     <h3>This app</h3>
                     ${this._findings(report.settings)}
                 </div>
@@ -1214,9 +1214,9 @@ var PaySignalAdmin = (function (exports) {
         }
         _destination(destination) {
             return b `
-            <div class="admin-card rl-stack rl-gap-m">
-                <div class="rl-stack rl-gap-xs">
-                    <div class="rl-cluster rl-gap-s rl-align-center">
+            <div class="admin-card rl-column rl-gap-m">
+                <div class="rl-column rl-gap-xs">
+                    <div class="rl-row rl-gap-s rl-align-center">
                         <h3>${destination.name}</h3>
                         ${n(destination.usesThisSecret, () => b `<span class="admin-badge admin-badge--ok">This app's destination</span>`)}
                         ${n(destination.atThisHost, () => b `<span class="admin-badge admin-badge--muted">This address</span>`)}
@@ -1229,18 +1229,18 @@ var PaySignalAdmin = (function (exports) {
         }
         _findings(findings) {
             return b `
-            <ul class="admin-findings rl-stack rl-gap-m">
+            <ul class="admin-findings rl-column rl-gap-m">
                 ${findings.map(finding => b `
-                    <li class="rl-flank rl-gap-m rl-align-start">
+                    <li class="rl-row rl-gap-m rl-align-start">
                         <span class="admin-finding__status">
                             <span class="admin-badge admin-badge--${statusTone(finding.status)}">${statusLabel(finding.status)}</span>
                         </span>
-                        <div class="rl-stack rl-gap-xs">
+                        <div class="rl-column rl-gap-xs rl-width-fill">
                             <strong>${finding.title}</strong>
                             <span>${finding.detail}</span>
                             ${finding.items.length > 0
             ? b `
-                                    <ul class="admin-detail__list rl-stack rl-gap-xs">
+                                    <ul class="admin-detail__list rl-column rl-gap-xs">
                                         ${finding.items.map(item => b `<li class="admin-mono">${item}</li>`)}
                                     </ul>
                                 `
@@ -1327,8 +1327,8 @@ var PaySignalAdmin = (function (exports) {
         }
         render() {
             return b `
-            <div class="rl-stack rl-gap-l">
-                <div class="rl-stack rl-gap-s">
+            <div class="rl-column rl-gap-l">
+                <div class="rl-column rl-gap-s">
                     <h1>Send test event</h1>
                     <p class="admin-lede">
                         Fires a real, simulated event at this app's destination and shows how the delivery went — the
@@ -1358,7 +1358,7 @@ var PaySignalAdmin = (function (exports) {
             const provider = this._providers.find(p => p.provider === this._provider);
             const sending = this._send.kind === 'sending';
             return b `
-            <form class="admin-filter rl-cluster rl-gap-s" @submit=${(e) => void this._onSubmit(e)}>
+            <form class="admin-filter rl-row rl-gap-s" @submit=${(e) => void this._onSubmit(e)}>
                 ${n(this._providers.length > 1, () => b `
                     <select aria-label="Provider" .value=${this._provider} @change=${this._onProviderChange}>
                         ${this._providers.map(p => b `<option value=${p.provider}>${providerName(p.provider)}</option>`)}
@@ -1381,7 +1381,7 @@ var PaySignalAdmin = (function (exports) {
                     return b `<p role="alert">Could not send it${send.status ? ` (${send.status})` : ''}. Try again shortly.</p>`;
                 case 'sent':
                     return b `
-                    <div class="admin-notice rl-stack rl-gap-s">
+                    <div class="admin-notice rl-column rl-gap-s">
                         <strong>${send.result.ok ? 'Sent.' : 'Not sent.'}</strong>
                         <span>${send.result.detail}</span>
                         ${n(send.result.eventId, eventId => b `
@@ -1558,9 +1558,9 @@ var PaySignalAdmin = (function (exports) {
                 `;
                 case 'allowed':
                     return b `
-                    <div class="admin-shell rl-flank rl-nowrap rl-align-stretch">
+                    <div class="admin-shell rl-row rl-nowrap rl-align-stretch">
                         ${this._sidebar()}
-                        <main class="admin-main rl-height-fill">
+                        <main class="admin-main rl-width-fill rl-scroll">
                             ${this._page()}
                         </main>
                     </div>
@@ -1569,13 +1569,13 @@ var PaySignalAdmin = (function (exports) {
         }
         _header() {
             return b `
-            <header class="admin-topbar rl-split rl-align-center">
-                <div class="rl-cluster rl-gap-m rl-align-center">
+            <header class="admin-topbar rl-row rl-justify-between rl-align-center">
+                <div class="rl-row rl-gap-m rl-align-center">
                     ${PAYSIGNAL_MARK}
                     <span class="admin-topbar__name">PaySignal</span>
                     <span class="admin-topbar__label">ADMIN</span>
                 </div>
-                <div class="rl-cluster rl-gap-m rl-align-center">
+                <div class="rl-row rl-gap-m rl-align-center">
                     ${this._self ? b `<span class="admin-topbar__user">${this._self.name || this._self.email}</span>` : A}
                     <button class="admin-theme-btn" @click=${toggleTheme} aria-label="Toggle theme">
                         ${THEME_ICON}
@@ -1588,8 +1588,8 @@ var PaySignalAdmin = (function (exports) {
             const page = this._route.page;
             // The version sits beside the nav, not in it: it is not one of the links.
             return b `
-            <div class="admin-sidebar rl-stack rl-gap-xs">
-                <nav aria-label="Admin sections" class="rl-stack rl-gap-xs">
+            <div class="admin-sidebar rl-column rl-gap-xs">
+                <nav aria-label="Admin sections" class="rl-column rl-gap-xs">
                     ${this._link('/', 'Pulse', PULSE_ICON, page === 'pulse')}
                     ${this._link('/deliveries', 'Deliveries', DELIVERIES_ICON, page === 'deliveries')}
                     ${this._link('/reconciliation', 'Reconciliation', RECONCILIATION_ICON, page === 'reconciliation')}
