@@ -358,8 +358,8 @@ is `0.x`: the interface has been drawn from one provider and is not settled. Not
 ## Contract
 
 The webhook route's status codes, the per-provider signature checks, which events raise which signal, and
-the two JSON shapes `paysignal-ui` expects from the app are specified in `openapi.yaml` in
-`paysignal/paysignal-spec`.
+the two JSON shapes `paysignal-ui` expects from the app are specified in `spec/openapi.yaml` in
+`paysignal/paysignal`.
 
 ## License
 
