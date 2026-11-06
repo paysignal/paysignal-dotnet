@@ -235,10 +235,8 @@ public sealed class DynamoWebhookLogTests : IAsyncLifetime
     public async Task a_filter_lists_only_the_deliveries_it_names(string name, DeliveryFilter filter)
     {
         var log = Log();
-        var match = Entry("match", Now, new PaymentRefs("txn_match", "sub_match", "ctm_match"), new DeliveryLink("license", "L-MATCH"))
-            with { EventId = "evt_match" };
-        var other = Entry("other", Now.AddMinutes(-1), new PaymentRefs("txn_other", "sub_other", "ctm_other"), new DeliveryLink("license", "L-OTHER"))
-            with { EventId = "evt_other" };
+        var match = Entry("match", Now, new PaymentRefs("txn_match", "sub_match", "ctm_match"), new DeliveryLink("license", "L-MATCH")) with { EventId = "evt_match" };
+        var other = Entry("other", Now.AddMinutes(-1), new PaymentRefs("txn_other", "sub_other", "ctm_other"), new DeliveryLink("license", "L-OTHER")) with { EventId = "evt_other" };
         await WriteAllAsync(log, [match, other]);
 
         var page = await log.ListAsync(filter, null, 25);
