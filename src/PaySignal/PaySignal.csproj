@@ -34,12 +34,13 @@
 
   <!--
     The admin page and its assets: a frozen copy of @paysignal/ui's dist/admin, refreshed by its
-    build:admin script (Admin/wwwroot/version.txt is the stamp). LogicalName gives forward-slash
+    build:admin script. Its stamp, Admin/wwwroot/frozen-copy.json, says which commit it was built
+    from; the tests check the copy against it, and nothing serves it. LogicalName gives forward-slash
     resource names, the same on every build machine, instead of MSBuild's dot-mangled default, so
     AdminEndpoints can look each file up directly.
   -->
   <ItemGroup>
-    <EmbeddedResource Include="Admin\wwwroot\**\*">
+    <EmbeddedResource Include="Admin\wwwroot\**\*" Exclude="Admin\wwwroot\frozen-copy.json">
       <LogicalName>paysignal-admin/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
