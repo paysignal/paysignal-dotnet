@@ -30,6 +30,9 @@ jobs:
       - name: Restore
         run: dotnet restore PaySignal.sln
 
+      - name: Check formatting
+        run: dotnet format PaySignal.sln --verify-no-changes --no-restore
+
       - name: Build
         run: dotnet build PaySignal.sln -c Release --no-restore
 
