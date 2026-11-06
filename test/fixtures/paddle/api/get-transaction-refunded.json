@@ -1,0 +1,258 @@
+{
+    "data": {
+        "id": "txn_01m6pwkxz4hv5a873wdsdb5j3n",
+        "status": "completed",
+        "customer_id": "ctm_01scrub6ff868517abeef4939c",
+        "address_id": "add_01scrub1995daf189f1c72aa86",
+        "business_id": null,
+        "custom_data": {
+            "plan": "professional",
+            "subject": "scrub-subject-fb34546a03fa",
+            "account_id": "00000000-0000-4000-8000-08cb0371d9c6",
+            "product_id": "lpdf",
+            "context_name": "test november"
+        },
+        "origin": "api",
+        "collection_mode": "automatic",
+        "subscription_id": "sub_01m6pwn4gza4r30f330zsfe54z",
+        "invoice_id": "inv_01m6pwn4j3ckvychh9mr2anq72",
+        "invoice_number": "103190-10020",
+        "billing_details": null,
+        "billing_period": {
+            "starts_at": "2026-11-05T22:18:15.529756Z",
+            "ends_at": "2027-11-05T22:18:15.529756Z"
+        },
+        "currency_code": "USD",
+        "discount_id": null,
+        "created_at": "2026-11-05T22:17:37.014021Z",
+        "updated_at": "2026-11-05T22:18:17.416454Z",
+        "revised_at": null,
+        "billed_at": "2026-11-05T22:18:16.257899Z",
+        "items": [
+            {
+                "price": {
+                    "id": "pri_01kr3mr18fd1mep6brwv2eq1mb",
+                    "description": "One production system, billed annually",
+                    "type": "standard",
+                    "name": "One production system, billed annually",
+                    "product_id": "pro_01kr3mm4pq63tder0sgs8qbjv9",
+                    "billing_cycle": {
+                        "interval": "year",
+                        "frequency": 1
+                    },
+                    "trial_period": null,
+                    "tax_mode": "location",
+                    "unit_price": {
+                        "amount": "29900",
+                        "currency_code": "USD"
+                    },
+                    "unit_price_overrides": [],
+                    "custom_data": null,
+                    "quantity": {
+                        "minimum": 1,
+                        "maximum": 999999
+                    },
+                    "status": "active",
+                    "created_at": "2026-05-08T11:14:43.087446Z",
+                    "updated_at": "2026-09-08T12:31:55.503297Z",
+                    "import_meta": null
+                },
+                "quantity": 1,
+                "proration": null
+            }
+        ],
+        "details": {
+            "tax_rates_used": [
+                {
+                    "tax_rate": "0.08",
+                    "totals": {
+                        "subtotal": "29900",
+                        "discount": "0",
+                        "tax": "2392",
+                        "total": "32292"
+                    }
+                }
+            ],
+            "totals": {
+                "subtotal": "29900",
+                "tax": "2392",
+                "discount": "0",
+                "total": "32292",
+                "grand_total": "32292",
+                "grand_total_tax": "2392",
+                "fee": "1665",
+                "credit": "0",
+                "credit_to_balance": "0",
+                "balance": "0",
+                "earnings": "28235",
+                "currency_code": "USD",
+                "exchange_rate": "1"
+            },
+            "adjusted_totals": {
+                "subtotal": "0",
+                "tax": "0",
+                "total": "0",
+                "grand_total": "0",
+                "grand_total_tax": "0",
+                "fee": "0",
+                "retained_fee": "-1665",
+                "earnings": "0",
+                "currency_code": "USD"
+            },
+            "payout_totals": {
+                "subtotal": "29900",
+                "tax": "2392",
+                "discount": "0",
+                "total": "32292",
+                "credit": "0",
+                "credit_to_balance": "0",
+                "balance": "0",
+                "grand_total": "32292",
+                "grand_total_tax": "2392",
+                "fee": "1665",
+                "fee_rate": "0.05",
+                "earnings": "28235",
+                "currency_code": "USD",
+                "exchange_rate": "1"
+            },
+            "adjusted_payout_totals": {
+                "subtotal": "0",
+                "tax": "0",
+                "total": "0",
+                "fee": "0",
+                "retained_fee": "-1665",
+                "chargeback_fee": {
+                    "amount": "0",
+                    "original": null
+                },
+                "earnings": "0",
+                "currency_code": "USD",
+                "exchange_rate": "1"
+            },
+            "line_items": [
+                {
+                    "id": "txnitm_01m6pwmcjffvjken52m50spqgx",
+                    "price_id": "pri_01kr3mr18fd1mep6brwv2eq1mb",
+                    "quantity": 1,
+                    "totals": {
+                        "subtotal": "29900",
+                        "tax": "2392",
+                        "discount": "0",
+                        "total": "32292"
+                    },
+                    "product": {
+                        "id": "pro_01kr3mm4pq63tder0sgs8qbjv9",
+                        "name": "Lpdf Professional License",
+                        "description": "Professional License",
+                        "type": "standard",
+                        "tax_category": "standard",
+                        "image_url": null,
+                        "custom_data": null,
+                        "status": "active",
+                        "import_meta": null,
+                        "created_at": "2026-05-08T11:12:35.543Z",
+                        "updated_at": "2026-09-08T11:53:12.78Z"
+                    },
+                    "tax_rate": "0.08",
+                    "unit_totals": {
+                        "subtotal": "29900",
+                        "tax": "2392",
+                        "discount": "0",
+                        "total": "32292"
+                    },
+                    "proration": null
+                }
+            ]
+        },
+        "payments": [
+            {
+                "payment_attempt_id": "00000000-0000-4000-8000-519c60768b43",
+                "stored_payment_method_id": "00000000-0000-4000-8000-94529649729c",
+                "payment_method_id": "paymtd_01scruba74b0b45675e4d072e1",
+                "amount": "32292",
+                "status": "captured",
+                "error_code": null,
+                "method_details": {
+                    "type": "card",
+                    "underlying_details": null,
+                    "south_korea_local_card": null,
+                    "card": {
+                        "type": "visa",
+                        "last4": "0000",
+                        "expiry_month": 12,
+                        "expiry_year": 2030,
+                        "cardholder_name": "scrubbed"
+                    },
+                    "paypal": null
+                },
+                "created_at": "2026-11-05T22:18:10.489771Z",
+                "captured_at": "2026-11-05T22:18:15.529756Z"
+            }
+        ],
+        "checkout": {
+            "url": "https://checkout.example.com/?_ptxn=txn_01m6pwkxz4hv5a873wdsdb5j3n"
+        },
+        "adjustments": [
+            {
+                "id": "adj_01m6pzjq74t1zkahpyg0zvt2ch",
+                "action": "refund",
+                "type": "partial",
+                "reversal_event_id": null,
+                "transaction_id": "txn_01m6pwkxz4hv5a873wdsdb5j3n",
+                "subscription_id": "sub_01m6pwn4gza4r30f330zsfe54z",
+                "customer_id": "ctm_01scrub6ff868517abeef4939c",
+                "reason": "No longer needed",
+                "currency_code": "USD",
+                "status": "approved",
+                "items": [
+                    {
+                        "id": "adjitm_01m6pzjq74t1zkahpyg191pfdc",
+                        "item_id": "txnitm_01m6pwmcjffvjken52m50spqgx",
+                        "type": "full",
+                        "amount": "32292",
+                        "proration": null,
+                        "totals": {
+                            "subtotal": "29900",
+                            "tax": "2392",
+                            "total": "32292"
+                        }
+                    }
+                ],
+                "tax_rates_used": [
+                    {
+                        "tax_rate": "0.08",
+                        "totals": {
+                            "subtotal": "29900",
+                            "tax": "2392",
+                            "total": "32292"
+                        }
+                    }
+                ],
+                "totals": {
+                    "currency_code": "USD",
+                    "earnings": "28235",
+                    "fee": "1665",
+                    "retained_fee": "1665",
+                    "subtotal": "29900",
+                    "tax": "2392",
+                    "total": "32292"
+                },
+                "payout_totals": {
+                    "currency_code": "USD",
+                    "earnings": "28235",
+                    "fee": "1665",
+                    "retained_fee": "1665",
+                    "subtotal": "29900",
+                    "tax": "2392",
+                    "total": "32292"
+                },
+                "created_at": "2026-11-05T23:09:23.056025Z",
+                "updated_at": "2026-11-05T23:10:09.44522Z"
+            }
+        ],
+        "receipt_data": null
+    },
+    "meta": {
+        "request_id": "b71bc219-e56c-4b49-8421-085e3cb5f26e"
+    }
+}
