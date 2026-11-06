@@ -5,8 +5,9 @@ using System.Text.Json.Nodes;
 namespace PaySignal.Tests.TestSupport;
 
 /// <summary>
-/// Signals written in the spec's <c>Signal</c> schema (<c>spec/openapi.yaml</c> in the main repo), the shape the
-/// recorded fixtures state their outcome in, and the canonical text two such documents compare by.
+/// Signals as JSON: what the SDK writes for one, and the canonical text two such documents compare by. The
+/// recorded fixtures state their outcome in the spec's <c>Signal</c> schema (<c>spec/openapi.yaml</c> in the main
+/// repo), so comparing the SDK's own JSON with them checks both the signal raised and the names it is written in.
 /// </summary>
 internal static class SignalJson
 {
@@ -14,54 +15,28 @@ internal static class SignalJson
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
-    /// <summary>The signal as the spec's JSON names it.</summary>
-    public static JsonObject Of(PaymentSignal signal)
+    /// <summary>
+    /// The signal as <see cref="JsonSerializer"/> writes it as a <see cref="PaymentSignal"/>, with no options: the
+    /// names are the SDK's own, not a naming policy's.
+    /// </summary>
+    public static JsonNode Of(PaymentSignal signal)
     {
         ArgumentNullException.ThrowIfNull(signal);
 
-        var json = new JsonObject
-        {
-            ["signal"] = signal.GetType().Name,
-            ["provider"] = signal.Provider,
-        };
-
-        switch (signal)
-        {
-            case Purchased purchased:
-                json["subject"] = purchased.Subject;
-                json["plan"] = purchased.Plan;
-                json["appData"] = new JsonObject(
-                    purchased.AppData.Select(pair => KeyValuePair.Create(pair.Key, (JsonNode?)pair.Value)));
-                json["termEndsAt"] = Time(purchased.TermEndsAt);
-                json["priceIds"] = new JsonArray(purchased.PriceIds.Select(id => (JsonNode?)id).ToArray());
-                break;
-            case Renewed renewed:
-                json["periodEndsAt"] = Time(renewed.PeriodEndsAt);
-                break;
-            case RenewalChanged changed:
-                json["willRenew"] = changed.WillRenew;
-                break;
-        }
-
-        json["refs"] = new JsonObject
-        {
-            ["transactionId"] = signal.Refs.TransactionId,
-            ["subscriptionId"] = signal.Refs.SubscriptionId,
-            ["customerId"] = signal.Refs.CustomerId,
-            ["adjustmentId"] = signal.Refs.AdjustmentId,
-        };
-        json["eventId"] = signal.EventId;
-        json["occurredAt"] = Time(signal.OccurredAt);
-        return json;
+        return JsonSerializer.SerializeToNode<PaymentSignal>(signal)
+            ?? throw new InvalidOperationException($"{signal.GetType().Name} serialised to null.");
     }
+
+    /// <summary>A signal's JSON read back as the signal it names.</summary>
+    public static PaymentSignal Read(string json) =>
+        JsonSerializer.Deserialize<PaymentSignal>(json)
+            ?? throw new InvalidOperationException("The JSON is null, not a signal.");
 
     /// <summary>
     /// The text a document compares by: object keys in order, and each time in one form, so a fixture's own
-    /// spelling of an instant (Paddle writes microseconds) compares by the instant.
+    /// spelling of an instant (Paddle writes microseconds, .NET an offset) compares by the instant.
     /// </summary>
     public static string Canonical(JsonNode? node) => Normalized(node, key: null)?.ToJsonString(Indented) ?? "null";
-
-    private static JsonNode? Time(DateTimeOffset? time) => time is { } value ? Instant(value) : null;
 
     private static string Instant(DateTimeOffset time) =>
         time.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture);

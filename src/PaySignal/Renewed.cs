@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace PaySignal;
 
 /// <summary>
@@ -12,7 +14,7 @@ namespace PaySignal;
 public sealed record Renewed(
     string Provider,
     PaymentRefs Refs,
-    DateTimeOffset PeriodEndsAt,
+    [property: JsonPropertyName("periodEndsAt")] DateTimeOffset PeriodEndsAt,
     string? EventId = null,
     DateTimeOffset? OccurredAt = null)
     : PaymentSignal(Provider, Refs, EventId, OccurredAt);

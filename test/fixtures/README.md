@@ -24,9 +24,9 @@ fixtures/
 ```
 
 - **`.signal.json`** is a `Signal` as `openapi.yaml` names it (`signal`, `provider`, `refs`, `eventId`,
-  `occurredAt`, and each signal's own fields), or the JSON string `"ignored"` for a webhook that raises
-  nothing. Every `refs` field is written out, `null` when absent. Times compare by instant, so
-  `2026-11-05T22:18:17.421625Z` and `2026-11-05T22:18:17.4216250Z` are the same.
+  `occurredAt`, and each signal's own fields), the JSON an SDK writes for the signal, or the JSON string
+  `"ignored"` for a webhook that raises nothing. Every `refs` field is written out, `null` when absent. Times
+  compare by instant, so `2026-11-05T22:18:17.421625Z` and `2026-11-05T22:18:17.4216250Z` are the same.
 - **`.reads.json`** names the reads an SDK makes from the provider's API to read the webhook, each with the
   recorded read in `api/` that answers it: `{ "GET /transactions/txn_…?include=adjustments": "<read case>" }`.
   The request is the method, then the path under the provider's API with its query string. A case without the
@@ -67,11 +67,20 @@ name nobody.
 A `signature` in the custom data, which an SDK stamps on its checkouts, is kept as it is. It was made with the
 app's own key over the real subject, so it no longer verifies once the subject is scrubbed, and a recorded
 checkout raises nothing as it stands. An SDK's tests sign a recorded checkout themselves, with a key of their own,
-to check what a signed one raises. `node run.mjs spec fixtures` checks that no fixture still holds a real id, an email address, a
-card number or an outside URL; `node run.mjs all test` runs it.
+to check what a signed one raises.
+
+## Checks
+
+`node run.mjs spec fixtures` checks that no fixture still holds a real id, an email address, a card number or an
+outside URL, and validates every signal a fixture records, in a `.signal.json` or a `.lookup.json`'s
+`purchased`, against the schemas in `openapi.yaml`. Those name every field a signal has, so a misspelled or
+extra field fails too. This repo's CI runs it on every pull request, and `node run.mjs all test` runs it.
 
 ## The .NET copy
 
 `paysignal-dotnet`'s tests read a frozen copy of this folder, in its `test/fixtures`, so its CI needs no access
-to this repo. After changing a fixture here, run `node run.mjs dotnet fixtures` and commit the copy there.
-`node run.mjs spec fixtures` fails while the copy differs.
+to this repo. After changing a fixture here, commit it, then run `node run.mjs dotnet fixtures` and commit the
+copy there. The copy carries a stamp, `frozen-copy.json`, with this repo's commit it came from and a hash of its
+content: `paysignal-dotnet`'s CI fails when the copy doesn't match the hash, as after an edit made there by hand,
+or when the commit is marked `-dirty`, as when the fixtures were copied before they were committed here.
+`node run.mjs dotnet copies`, part of `node run.mjs all test`, fails while the copy differs from this folder.

@@ -1,0 +1,5 @@
+{
+    "source": "paysignal/paysignal-ui dist/admin, built by npm run build:admin",
+    "commit": "5d67bc2f49802265e90102034cf4d47f872488be",
+    "sha256": "c6825cb189053e8228f015c09fdd526a9dc506a021843ef68b7e127cd84f59ff"
+}

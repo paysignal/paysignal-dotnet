@@ -22,24 +22,32 @@ public class PaddleFixtureTests
 
     public static TheoryData<string> TransactionReads => new(Fixtures.Payloads(ReadFolder));
 
+    // The webhook cases whose outcome is a signal rather than "ignored".
+    public static TheoryData<string> SignalWebhooks => new(Fixtures.Payloads(WebhookFolder)
+        .Where(name => Fixtures.Json($"{WebhookFolder}/{name}.signal.json") is JsonObject));
+
     [Theory]
     [MemberData(nameof(Webhooks))]
     public async Task a_recorded_webhook_raises_the_signal_written_beside_it(string name)
     {
-        // A request the case doesn't name finds no reply, and throws.
-        var reads = Fixtures.Reads($"{WebhookFolder}/{name}");
-        var http = new RoutedPaddleHttp();
-        foreach (var (request, read) in reads)
-            http.On(PathOf(request), HttpStatusCode.OK, Fixtures.Text($"{ReadFolder}/{read}.json"));
-
-        var outcome = await PaddleTestHost.Provider(http)
-            .ReadWebhookAsync(PaddleTestHost.Signed(Fixtures.Text($"{WebhookFolder}/{name}.json")), PaddleTestHost.Now);
+        var (outcome, http, reads) = await ReceiveAsync(name);
 
         outcome.IsRejected.Should().BeFalse("the webhook was signed with the configured secret");
+        // The SDK's own JSON for the signal, so the names it writes are checked as well as what it raised.
         JsonNode actual = outcome.Signal is null ? JsonValue.Create("ignored") : SignalJson.Of(outcome.Signal);
         SignalJson.Canonical(actual).Should().Be(
             SignalJson.Canonical(Fixtures.Json($"{WebhookFolder}/{name}.signal.json")));
         http.Requests.Select(sent => $"{sent.Method} {sent.Path}").Should().Equal(reads.Keys);
+    }
+
+    [Theory]
+    [MemberData(nameof(SignalWebhooks))]
+    public async Task a_recorded_signal_reads_back_as_the_signal_the_webhook_raises(string name)
+    {
+        var (outcome, _, _) = await ReceiveAsync(name);
+
+        SignalJson.Read(Fixtures.Text($"{WebhookFolder}/{name}.signal.json")).Should().BeEquivalentTo(outcome.Signal,
+            options => options.ComparingRecordsByMembers().RespectingRuntimeTypes());
     }
 
     [Theory]
@@ -92,6 +100,23 @@ public class PaddleFixtureTests
             named.Keys.Should().AllSatisfy(request => request.Should().StartWith("GET /"));
             named.Values.Should().BeSubsetOf(reads);
         }
+    }
+
+    /// <summary>
+    /// Delivers a recorded webhook, signed with the test secret, answering the reads its <c>.reads.json</c> names
+    /// with their recorded replies. A request the case doesn't name finds no reply, and throws.
+    /// </summary>
+    private static async Task<(WebhookOutcome Outcome, RoutedPaddleHttp Http, IReadOnlyDictionary<string, string> Reads)>
+        ReceiveAsync(string name)
+    {
+        var reads = Fixtures.Reads($"{WebhookFolder}/{name}");
+        var http = new RoutedPaddleHttp();
+        foreach (var (request, read) in reads)
+            http.On(PathOf(request), HttpStatusCode.OK, Fixtures.Text($"{ReadFolder}/{read}.json"));
+
+        var outcome = await PaddleTestHost.Provider(http)
+            .ReadWebhookAsync(PaddleTestHost.Signed(Fixtures.Text($"{WebhookFolder}/{name}.json")), PaddleTestHost.Now);
+        return (outcome, http, reads);
     }
 
     // "GET /transactions/txn_1?include=adjustments" -> "/transactions/txn_1", the path RoutedPaddleHttp routes by.

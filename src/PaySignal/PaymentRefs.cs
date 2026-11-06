@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace PaySignal;
 
 /// <summary>
@@ -13,7 +15,7 @@ namespace PaySignal;
 /// <param name="CustomerId">The provider's record of the buyer. What its customer portal is opened for.</param>
 /// <param name="AdjustmentId">The refund, chargeback or reversal, on the signals that report one.</param>
 public sealed record PaymentRefs(
-    string? TransactionId = null,
-    string? SubscriptionId = null,
-    string? CustomerId = null,
-    string? AdjustmentId = null);
+    [property: JsonPropertyName("transactionId")] string? TransactionId = null,
+    [property: JsonPropertyName("subscriptionId")] string? SubscriptionId = null,
+    [property: JsonPropertyName("customerId")] string? CustomerId = null,
+    [property: JsonPropertyName("adjustmentId")] string? AdjustmentId = null);

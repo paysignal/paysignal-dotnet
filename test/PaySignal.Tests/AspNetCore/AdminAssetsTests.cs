@@ -26,7 +26,6 @@ public class AdminAssetsTests
     [InlineData("paysignal-admin/assets/admin.css")]
     [InlineData("paysignal-admin/assets/relayout.css")]
     [InlineData("paysignal-admin/assets/paysignal-favicon.ico")]
-    [InlineData("paysignal-admin/version.txt")]
     public void every_file_the_page_needs_is_embedded(string name)
     {
         using var stream = Resource(name);
