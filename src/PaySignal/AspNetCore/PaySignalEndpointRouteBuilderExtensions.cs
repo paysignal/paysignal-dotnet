@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace PaySignal.AspNetCore;
 
@@ -15,7 +17,8 @@ public static class PaySignalEndpointRouteBuilderExtensions
     /// </summary>
     /// <remarks>
     /// The webhook route is anonymous — the provider's signature is its authentication — so it must
-    /// also be exempt from any auth gateway, WAF or CORS rule the app has.
+    /// also be exempt from any auth gateway, WAF or CORS rule the app has. It reads no body larger than
+    /// <see cref="PaySignalOptions.MaxWebhookBodyBytes"/>, and answers 413 to one.
     /// </remarks>
     /// <param name="endpoints">The app's endpoint route builder.</param>
     /// <param name="prefix">The path the routes sit under, for example <c>paysignal</c>.</param>
@@ -34,9 +37,25 @@ public static class PaySignalEndpointRouteBuilderExtensions
         return endpoints
             .MapPost(
                 $"{root}/webhook/{{provider}}",
-                async (string provider, HttpRequest request, IWebhookReceiver receiver, CancellationToken cancellationToken) =>
+                async (
+                    string provider,
+                    HttpRequest request,
+                    IWebhookReceiver receiver,
+                    IOptions<PaySignalOptions> options,
+                    ILogger<WebhookReceiver> logger,
+                    CancellationToken cancellationToken) =>
                 {
-                    var webhook = await WebhookRequestReader.ReadAsync(request, cancellationToken);
+                    var limit = options.Value.MaxWebhookBodyBytes;
+                    var webhook = await WebhookRequestReader.ReadAsync(request, limit, cancellationToken);
+                    if (webhook is null)
+                    {
+                        // Its only trace on this side: it never reaches the receiver or the delivery log.
+                        logger.LogWarning(
+                            "Refused a {Provider} webhook larger than MaxWebhookBodyBytes ({Limit} bytes), unread and unverified.",
+                            provider, limit);
+                        return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                    }
+
                     var status = await receiver.ReceiveAsync(provider, webhook, cancellationToken);
                     return Results.StatusCode(status.ToStatusCode());
                 })
