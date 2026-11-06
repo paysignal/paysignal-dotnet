@@ -264,6 +264,27 @@ public class WebhookReceiverTests
     }
 
     [Fact]
+    public async Task a_read_that_failed_is_logged_with_its_event_and_its_exception_goes_on_to_the_host()
+    {
+        var failure = new HttpRequestException("The provider did not answer.");
+        var provider = new FakePaymentProvider
+        {
+            Outcome = WebhookOutcome.Failed(failure).WithEvent("evt_8", "adjustment.updated", null),
+        };
+        var host = TestHost.Build(builder => builder.WithProviders(provider));
+
+        var receive = () => ReceiveAsync(host);
+
+        (await receive.Should().ThrowAsync<HttpRequestException>()).Which.Should().BeSameAs(failure);
+        var line = host.GetRequiredService<CapturedLogs>().Should().ContainSingle().Subject;
+        line.Level.Should().Be(LogLevel.Error);
+        line.Message.Should().Be(
+            "fake webhook evt_8 failed: HttpRequestException was thrown while the delivery was read or dispatched, "
+            + "so the provider will deliver it again.");
+        line.Exception.Should().BeSameAs(failure);
+    }
+
+    [Fact]
     public async Task a_dispatcher_that_throws_is_logged_with_the_event_it_was_dispatching()
     {
         var provider = new FakePaymentProvider { Outcome = WebhookOutcome.Accepted(PurchaseWithIds) };

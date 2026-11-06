@@ -478,11 +478,35 @@ public class PaddleWebhookTests
     {
         var http = new FakePaddleHttp(status, """{"error":{"type":"api_error"}}""");
 
-        var read = () => PaddleTestHost.Provider(http)
+        var outcome = await ReadWithTransaction(Adjustment("refund", "partial", "approved"), http);
+
+        outcome.Signal.Should().BeNull();
+        outcome.Failure.Should().BeOfType<PaySignalException>()
+            .Which.Message.Should().Contain("read transaction txn_1, to see whether refund adj_1 gives back all of it");
+    }
+
+    [Fact]
+    public async Task a_read_that_fails_names_its_event_for_the_delivery_log()
+    {
+        var http = new FakePaddleHttp(HttpStatusCode.InternalServerError, """{"error":{"type":"api_error"}}""");
+
+        var outcome = await ReadWithTransaction(Adjustment("refund", "partial", "approved"), http);
+
+        outcome.EventId.Should().Be("evt_adj");
+        outcome.EventType.Should().Be("adjustment.updated");
+        outcome.OccurredAt.Should().Be(DateTimeOffset.Parse("2026-11-05T23:10:09.451942Z"));
+    }
+
+    [Fact]
+    public async Task a_read_paddle_does_not_answer_fails_the_delivery()
+    {
+        var http = new RoutedPaddleHttp().Fail("/transactions/txn_1", new TaskCanceledException("no answer within 10 s"));
+
+        var outcome = await PaddleTestHost.Provider(http)
             .ReadWebhookAsync(PaddleTestHost.Signed(Adjustment("refund", "partial", "approved")), PaddleTestHost.Now);
 
-        (await read.Should().ThrowAsync<PaySignalException>())
-            .Which.Message.Should().Contain("read transaction txn_1, to see whether refund adj_1 gives back all of it");
+        outcome.Failure.Should().BeOfType<TaskCanceledException>();
+        outcome.EventId.Should().Be("evt_adj");
     }
 
     [Fact]
@@ -490,10 +514,10 @@ public class PaddleWebhookTests
     {
         var http = new FakePaddleHttp(HttpStatusCode.Forbidden, """{"error":{"type":"request_error","code":"forbidden"}}""");
 
-        var read = () => PaddleTestHost.Provider(http)
-            .ReadWebhookAsync(PaddleTestHost.Signed(Adjustment("refund", "partial", "approved")), PaddleTestHost.Now);
+        var outcome = await ReadWithTransaction(Adjustment("refund", "partial", "approved"), http);
 
-        (await read.Should().ThrowAsync<PaySignalException>()).Which.Message.Should().Contain("(transaction.read and adjustment.read)");
+        outcome.Failure.Should().BeOfType<PaySignalException>()
+            .Which.Message.Should().Contain("(transaction.read and adjustment.read)");
     }
 
     [Fact]
@@ -501,10 +525,9 @@ public class PaddleWebhookTests
     {
         var http = new FakePaddleHttp(HttpStatusCode.OK, """{"data":{"id":"txn_1","adjustments":[]}}""");
 
-        var read = () => PaddleTestHost.Provider(http)
-            .ReadWebhookAsync(PaddleTestHost.Signed(Adjustment("refund", "partial", "approved")), PaddleTestHost.Now);
+        var outcome = await ReadWithTransaction(Adjustment("refund", "partial", "approved"), http);
 
-        (await read.Should().ThrowAsync<PaySignalException>()).Which.Message.Should().EndWith("names no grand total.");
+        outcome.Failure.Should().BeOfType<PaySignalException>().Which.Message.Should().EndWith("names no grand total.");
     }
 
     [Fact]

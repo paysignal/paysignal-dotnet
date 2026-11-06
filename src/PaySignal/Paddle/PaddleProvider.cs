@@ -35,10 +35,11 @@ public sealed class PaddleProvider : IPaymentProvider
     /// <inheritdoc />
     /// <remarks>
     /// An approved refund Paddle doesn't mark <c>full</c> reads its transaction with its adjustments
-    /// (<c>transaction.read</c> and <c>adjustment.read</c>), to see whether the refunds on it add up to what was paid. A read Paddle refuses, or doesn't answer, throws, so the
-    /// delivery fails and Paddle sends it again.
+    /// (<c>transaction.read</c> and <c>adjustment.read</c>), to see whether the refunds on it add up to
+    /// what was paid. A read Paddle refuses, doesn't answer, or answers with no grand total gives a
+    /// <see cref="WebhookOutcome.Failed"/> outcome naming the event: the delivery fails, and Paddle sends
+    /// it again.
     /// </remarks>
-    /// <exception cref="PaySignalException">Paddle refused the read of a refunded transaction, or its reply can't be used.</exception>
     public async Task<WebhookOutcome> ReadWebhookAsync(
         WebhookRequest request, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
@@ -70,7 +71,18 @@ public sealed class PaddleProvider : IPaymentProvider
         using (document)
         {
             var root = document.RootElement;
-            var outcome = await OutcomeOfAsync(root, cancellationToken).ConfigureAwait(false);
+
+            WebhookOutcome outcome;
+            try
+            {
+                outcome = await OutcomeOfAsync(root, cancellationToken).ConfigureAwait(false);
+            }
+            // Not handled here: handed on with the event named, and the receiver throws it once it has logged
+            // the failed delivery under that event.
+            catch (Exception exception)
+            {
+                outcome = WebhookOutcome.Failed(exception);
+            }
 
             // Named for an ignored event too: it is the one a person most needs to find by id.
             return outcome.WithEvent(root.TextOf("event_id"), root.TextOf("event_type"), root.TimeOf("occurred_at"));

@@ -2,15 +2,17 @@ namespace PaySignal;
 
 /// <summary>
 /// What a provider made of a webhook: refused, or verified and turned into at most one signal.
-/// A verified webhook that raises none is <see cref="Ignored"/>, and says why.
+/// A verified webhook that raises none is <see cref="Ignored"/>, and says why. One whose reading
+/// failed after its event was known is <see cref="Failed"/>.
 /// </summary>
 public sealed class WebhookOutcome
 {
-    private WebhookOutcome(WebhookRejection? rejection, string? detail, PaymentSignal? signal)
+    private WebhookOutcome(WebhookRejection? rejection, string? detail, PaymentSignal? signal, Exception? failure = null)
     {
         Rejection = rejection;
         Detail = detail;
         Signal = signal;
+        Failure = failure;
     }
 
     /// <summary>Why the webhook was refused, or null if it was verified.</summary>
@@ -25,6 +27,12 @@ public sealed class WebhookOutcome
 
     /// <summary>The signal the event maps to. Null when the event is verified but not one the app hears about.</summary>
     public PaymentSignal? Signal { get; }
+
+    /// <summary>
+    /// Why reading a verified webhook failed, such as a call to the provider it needed being refused, or null
+    /// when it didn't. The receiver logs the delivery as failed, naming the event, then throws it.
+    /// </summary>
+    public Exception? Failure { get; }
 
     /// <summary>True when the webhook was refused and must not be acted on.</summary>
     public bool IsRejected => Rejection is not null;
@@ -61,6 +69,19 @@ public sealed class WebhookOutcome
     }
 
     /// <summary>
+    /// A verified webhook whose reading failed, as when a call to the provider it needed was refused or not
+    /// answered. Returned rather than thrown, so that <see cref="WithEvent"/> can name the event first: the
+    /// receiver logs the delivery as failed under that event, then throws <paramref name="failure"/>, so the
+    /// webhook answers 500 and the provider delivers it again.
+    /// </summary>
+    /// <param name="failure">What went wrong, thrown on to the host as it is.</param>
+    public static WebhookOutcome Failed(Exception failure)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        return new WebhookOutcome(rejection: null, detail: null, signal: null, failure);
+    }
+
+    /// <summary>
     /// The same outcome, naming the event it was read from, for the delivery log. A provider calls it on
     /// every verified webhook, whether it raised a signal or not, since an ignored event is the one a person
     /// most needs to find by id.
@@ -74,7 +95,7 @@ public sealed class WebhookOutcome
         if (IsRejected)
             throw new InvalidOperationException("A refused webhook's body is unverified, so no event is read from it.");
 
-        return new WebhookOutcome(Rejection, Detail, Signal)
+        return new WebhookOutcome(Rejection, Detail, Signal, Failure)
         {
             EventId = eventId,
             EventType = eventType,

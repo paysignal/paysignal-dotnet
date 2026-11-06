@@ -108,6 +108,28 @@ public class DeliveryLogTests
     }
 
     [Fact]
+    public async Task a_read_that_failed_after_naming_its_event_is_logged_under_that_event()
+    {
+        var at = DateTimeOffset.Parse("2026-11-05T23:10:09Z");
+        var host = Host(new FakePaymentProvider
+        {
+            Outcome = WebhookOutcome.Failed(new HttpRequestException("Answer from 10.0.0.7: 502"))
+                .WithEvent("evt_8", "adjustment.updated", at),
+        });
+
+        var receive = () => ReceiveAsync(host);
+
+        await receive.Should().ThrowAsync<HttpRequestException>();
+        var entry = (await EntriesAsync(host)).Should().ContainSingle().Subject;
+        entry.Outcome.Should().Be(DeliveryOutcome.HandlerFailed);
+        entry.EventId.Should().Be("evt_8");
+        entry.EventType.Should().Be("adjustment.updated");
+        entry.OccurredAt.Should().Be(at);
+        entry.Detail.Should().Be(
+            "HttpRequestException was thrown while the delivery was read or dispatched, so the provider will deliver it again.");
+    }
+
+    [Fact]
     public async Task a_read_that_throws_is_logged_as_failed_by_its_exception_type_and_never_its_message()
     {
         var host = Host(new FakePaymentProvider { ReadFailure = new HttpRequestException("Answer from 10.0.0.7: 502") });

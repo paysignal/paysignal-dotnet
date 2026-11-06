@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
 using PaySignal.Log;
 
@@ -83,6 +84,10 @@ internal sealed class WebhookReceiver(
                 OccurredAt = outcome.OccurredAt ?? outcome.Signal?.OccurredAt,
             };
 
+            // Thrown here rather than by the provider, so the entry and the line below name the event.
+            if (outcome.Failure is { } failure)
+                ExceptionDispatchInfo.Throw(failure);
+
             if (outcome.Signal is null)
             {
                 // Acknowledged, and nothing else happens. This line is the only trace of it, and without it
@@ -104,8 +109,8 @@ internal sealed class WebhookReceiver(
                 Links = delivery.Links,
             });
         }
-        // Anything that escapes: a provider whose read throws, an app's own dispatcher, or the request
-        // cancelled while the handlers ran. The exception goes on to the host, which answers 500, and the
+        // Anything that escapes: a provider whose read throws or failed, an app's own dispatcher, or the
+        // request cancelled while the handlers ran. The exception goes on to the host, which answers 500, and the
         // provider delivers the event again. Without the entry and the line, the attempt would leave no
         // trace on this side, and the log exists for exactly that.
         catch (Exception exception)
