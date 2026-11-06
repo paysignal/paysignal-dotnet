@@ -110,24 +110,34 @@ var PaySignalAdmin = (function (exports) {
 </svg>`;
 
     // Fetch state shared by the shell and every page: one token in memory, not one per component.
+    /** Sent on every call that changes something. The server refuses such a call without it: a page on another
+     *  origin cannot send it without the app's CORS permission, so a forged cross-site post never carries it. */
+    const ADMIN_HEADER = 'X-PaySignal-Admin';
     class AdminApi {
         constructor() {
             this._root = '';
             this._tokenUrl = '';
             this._tokenField = 'accessToken';
             this._token = null;
+            this._appRoot = '/';
         }
         /** The area's root comes from the page's <base href>, which the server fills in with
-         *  /{prefix}/admin/ — not from searching the address for "/admin", which a prefix could contain.
-         *  The token settings are AddAdmin's TokenFrom, empty when the app named none. */
-        init(tokenUrl, tokenField) {
+         *  {path base}/{prefix}/admin/ — not from searching the address for "/admin", which a prefix could
+         *  contain. The app's root is its path base, "/" without one. The token settings are AddAdmin's
+         *  TokenFrom, empty when the app named none. */
+        init(tokenUrl, tokenField, appRoot) {
             this._root = new URL(document.baseURI).pathname.replace(/\/+$/, '');
+            this._appRoot = appRoot || '/';
             this._tokenUrl = tokenUrl;
             this._tokenField = tokenField || 'accessToken';
         }
-        /** /{prefix}/admin, with no trailing slash. */
+        /** {path base}/{prefix}/admin, with no trailing slash. */
         get root() {
             return this._root;
+        }
+        /** Where the app itself starts: its path base, with a trailing slash. */
+        get appRoot() {
+            return this._appRoot;
         }
         /** POSTs to the app's refresh URL with the page's cookies and keeps the token from the answer.
          *  True with nothing to do when the app named no URL: it signs in with cookies, which reach the
@@ -156,11 +166,11 @@ var PaySignalAdmin = (function (exports) {
         async getJson(path) {
             return this._fetchJson(() => fetch(`${this._root}/api/${path}`, { headers: this._authHeaders() }));
         }
-        /** A POST with a JSON body, the same token handling as {@link getJson}. */
+        /** A POST with a JSON body, the same token handling as {@link getJson}, and the admin header. */
         async postJson(path, body) {
             return this._fetchJson(() => fetch(`${this._root}/api/${path}`, {
                 method: 'POST',
-                headers: { ...this._authHeaders(), 'Content-Type': 'application/json' },
+                headers: { ...this._authHeaders(), 'Content-Type': 'application/json', [ADMIN_HEADER]: '1' },
                 body: JSON.stringify(body),
             }));
         }
@@ -247,10 +257,11 @@ var PaySignalAdmin = (function (exports) {
             const linkId = params.get('linkId')?.trim();
             return linkId ? { kind: 'link', value: linkType, linkId } : { kind: 'link', value: linkType };
         }
+        const provider = params.get('provider')?.trim();
         for (const kind of ID_KINDS) {
             const value = params.get(kind)?.trim();
             if (value)
-                return { kind, value };
+                return provider ? { kind, value, provider } : { kind, value };
         }
         return undefined;
     }
@@ -266,6 +277,8 @@ var PaySignalAdmin = (function (exports) {
         }
         else {
             params.set(filter.kind, filter.value);
+            if (filter.provider)
+                params.set('provider', filter.provider);
         }
         return params.toString();
     }
@@ -332,9 +345,11 @@ var PaySignalAdmin = (function (exports) {
             return minutes % 60 === 0 ? `${hours} h` : `${hours} h ${minutes % 60} min`;
         return `${Math.floor(hours / 24)} d`;
     }
+    /** The reader's own local time, with its zone named, so it can be set beside Pulse's UTC days or a
+     *  colleague's screen in another zone. */
     function formatTime(iso) {
         const date = new Date(iso);
-        return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+        return Number.isNaN(date.getTime()) ? iso : date.toLocaleString(undefined, { timeZoneName: 'short' });
     }
 
     var _PaySignalDeliveriesPage__load_accessor_storage, _PaySignalDeliveriesPage__entries_accessor_storage, _PaySignalDeliveriesPage__next_accessor_storage, _PaySignalDeliveriesPage__pageIndex_accessor_storage, _PaySignalDeliveriesPage__filter_accessor_storage, _PaySignalDeliveriesPage__open_accessor_storage, _PaySignalDeliveriesPage__formKind_accessor_storage, _PaySignalDeliveriesPage__formValue_accessor_storage, _PaySignalDeliveriesPage__formLinkId_accessor_storage;
@@ -354,6 +369,10 @@ var PaySignalAdmin = (function (exports) {
             // The cursor that reached each page so far, so Previous can go back through cursors that only
             // point forward. Index 0 is always the first page's null.
             this._cursors = [null];
+            // Counts the requests made, so only the latest one's answer is shown. The form and the pager stay
+            // usable while a page loads: a slow answer for an earlier filter or page could otherwise arrive last
+            // and show its rows under the newer one.
+            this._latestRequest = 0;
             this._onPopState = () => { this._applyAddress(); };
         }
         get _load() { return __classPrivateFieldGet(this, _PaySignalDeliveriesPage__load_accessor_storage, "f"); }
@@ -386,6 +405,7 @@ var PaySignalAdmin = (function (exports) {
         disconnectedCallback() {
             super.disconnectedCallback();
             window.removeEventListener('popstate', this._onPopState);
+            this._latestRequest++; // Whatever is still on its way is no longer wanted.
         }
         /** Takes the filter from the address and starts over from the first page when it changed. The back
          *  button and the sidebar link both come through here. */
@@ -403,12 +423,15 @@ var PaySignalAdmin = (function (exports) {
             void this._fetch(null);
         }
         async _fetch(cursor) {
+            const request = ++this._latestRequest;
             this._load = { kind: 'loading' };
             const params = new URLSearchParams(filterQuery(this._filter));
             if (cursor)
                 params.set('cursor', cursor);
             const query = params.toString();
             const result = await adminApi.getJson(`deliveries${query ? `?${query}` : ''}`);
+            if (request !== this._latestRequest)
+                return;
             if (!result.ok) {
                 this._entries = [];
                 this._next = null;
@@ -648,9 +671,9 @@ var PaySignalAdmin = (function (exports) {
             e.stopPropagation();
             this._filterBy({ kind: 'link', value: link.type, linkId: link.id });
         }
-        _filterById(e, kind, value) {
+        _filterById(e, kind, value, provider) {
             e.stopPropagation();
-            this._filterBy({ kind, value });
+            this._filterBy({ kind, value, provider });
         }
         // ── The opened row ───────────────────────────────────────────────────────────────────────────────
         _detail(entry) {
@@ -659,16 +682,16 @@ var PaySignalAdmin = (function (exports) {
             <dl class="admin-detail rl-column rl-gap-s">
                 ${this._field('Provider', b `${entry.provider}`)}
                 ${n(entry.eventId, id => this._field('Event', b `
-                    ${this._idButton('event', id)}
+                    ${this._idButton('event', id, entry.provider)}
                     ${entry.eventType ? b `<span class="admin-muted"> · ${entry.eventType}</span>` : A}
                 `))}
                 ${n(entry.occurredAt, occurredAt => this._field('Occurred', b `
                     ${formatTime(occurredAt)}
                     <span class="admin-muted"> · arrived after ${lagText(occurredAt, entry.receivedAt)}</span>
                 `))}
-                ${n(refs?.transactionId, id => this._field('Transaction', this._idButton('transaction', id)))}
-                ${n(refs?.subscriptionId, id => this._field('Subscription', this._idButton('subscription', id)))}
-                ${n(refs?.customerId, id => this._field('Customer', this._idButton('customer', id)))}
+                ${n(refs?.transactionId, id => this._field('Transaction', this._idButton('transaction', id, entry.provider)))}
+                ${n(refs?.subscriptionId, id => this._field('Subscription', this._idButton('subscription', id, entry.provider)))}
+                ${n(refs?.customerId, id => this._field('Customer', this._idButton('customer', id, entry.provider)))}
                 ${n(refs?.adjustmentId, id => this._field('Adjustment', b `<span class="admin-mono">${id}</span>`))}
                 ${n(entry.rejection, rejection => this._field('Rejected', b `<span class="admin-danger">${rejectionLabel(rejection)}</span>`))}
                 ${n(entry.detail, detail => this._field('Detail', b `${detail}`))}
@@ -710,10 +733,11 @@ var PaySignalAdmin = (function (exports) {
             </div>
         `;
         }
-        _idButton(kind, id) {
+        /** An id from a row filters under that row's provider: the id is that provider's own. */
+        _idButton(kind, id, provider) {
             return b `
             <button type="button" class="admin-idlink admin-mono" title="Show every delivery for this ${kind}"
-                @click=${(e) => this._filterById(e, kind, id)}>${id}</button>
+                @click=${(e) => this._filterById(e, kind, id, provider)}>${id}</button>
         `;
         }
     };
@@ -785,12 +809,17 @@ var PaySignalAdmin = (function (exports) {
         const ms = now - new Date(iso).getTime();
         return Number.isNaN(ms) ? '' : `${durationText(ms / 1000)} ago`;
     }
-    /** A day's counts, for a bar's tooltip: "5 — 3 accepted, 2 ignored", or "no deliveries". */
+    /** A day's counts, for a bar's tooltip: "2026-09-28 UTC: 5 — 3 accepted, 2 ignored", or "no deliveries".
+     *  The server counts by UTC day, which is not the reader's own day everywhere. */
     function dayDetail(day) {
         if (day.total === 0)
-            return `${day.date}: no deliveries`;
+            return `${day.date} UTC: no deliveries`;
         const byOutcome = Object.entries(day.byOutcome).map(([outcome, count]) => `${count} ${outcome}`).join(', ');
-        return `${day.date}: ${day.total} — ${byOutcome}`;
+        return `${day.date} UTC: ${day.total} — ${byOutcome}`;
+    }
+    /** "4 s typically, 95% within 2 min": the median and the 95th percentile. */
+    function lagSummary(lag) {
+        return `${durationText(lag.medianSeconds)} typically, 95% within ${durationText(lag.p95Seconds)}`;
     }
 
     var _PaySignalPulsePage__load_accessor_storage, _PaySignalPulsePage__report_accessor_storage;
@@ -868,13 +897,14 @@ var PaySignalAdmin = (function (exports) {
                         <div class="rl-row rl-gap-m">
                             <dt class="admin-detail__label">Arrival lag</dt>
                             <dd class="rl-width-fill">
-                                ${durationText(report.lag.averageSeconds)} on average, up to ${durationText(report.lag.maxSeconds)}
-                                <span class="admin-muted"> · ${report.lag.count} deliveries carried a time to compare</span>
+                                ${lagSummary(report.lag)}
+                                <span class="admin-muted"> · over ${report.lag.count} ${report.lag.count === 1 ? 'event' : 'events'}, each by its first attempt</span>
                             </dd>
                         </div>
                     ` : A}
                 </dl>
                 ${this._chart(report.days)}
+                <p class="admin-muted">Days run midnight to midnight UTC.</p>
                 ${report.truncated ? b `
                     <p class="admin-muted">The log held more than this page reads in one pass; the counts above are a lower bound.</p>
                 ` : A}
@@ -884,7 +914,7 @@ var PaySignalAdmin = (function (exports) {
         _chart(days) {
             const max = Math.max(1, ...days.map(d => d.total));
             return b `
-            <div class="admin-pulse-chart rl-nowrap-scroll rl-gap-xs rl-align-end" role="img" aria-label="Deliveries per day">
+            <div class="admin-pulse-chart rl-nowrap-scroll rl-gap-xs rl-align-end" role="img" aria-label="Deliveries per UTC day">
                 ${days.map(day => b `
                     <div class="admin-pulse-col rl-column rl-gap-xs rl-align-center" title=${dayDetail(day)}>
                         <span class="admin-pulse-col__count admin-muted">${day.total || ''}</span>
@@ -964,15 +994,20 @@ var PaySignalAdmin = (function (exports) {
     function flagLabel(kind) {
         return FLAG_KINDS[kind] ?? kind;
     }
-    /** One line for the whole report: "2 mismatches" or "No mismatches". Findings with a problem outrank a clean flag list. */
+    /** One line for the whole report: "2 mismatches", "No mismatches", or "Incomplete". Findings with a problem
+     *  outrank a clean flag list. A warning means part of the window was not compared (a list was cut short),
+     *  so no flags is not all clear. */
     function reconciliationSummary(report) {
         const problem = report.findings.find(f => f.status === 'problem');
         if (problem)
             return { text: 'Could not run', status: 'problem' };
+        const incomplete = report.findings.some(f => f.status === 'warning');
         const count = report.flags.length;
-        return count === 0
-            ? { text: 'No mismatches', status: 'ok' }
-            : { text: `${count} ${count === 1 ? 'mismatch' : 'mismatches'}`, status: 'problem' };
+        if (count > 0) {
+            const mismatches = `${count} ${count === 1 ? 'mismatch' : 'mismatches'}`;
+            return { text: incomplete ? `${mismatches}, incomplete` : mismatches, status: 'problem' };
+        }
+        return incomplete ? { text: 'Incomplete', status: 'warning' } : { text: 'No mismatches', status: 'ok' };
     }
 
     var _PaySignalReconciliationPage__load_accessor_storage, _PaySignalReconciliationPage__reports_accessor_storage, _PaySignalReconciliationPage__checking_accessor_storage;
@@ -1312,8 +1347,9 @@ var PaySignalAdmin = (function (exports) {
             if (!this._provider || !this._eventType)
                 return;
             this._send = { kind: 'sending' };
-            const result = await adminApi.postJson('test-events', { provider: this._provider, eventType: this._eventType });
-            this._send = result.ok ? { kind: 'sent', result: result.data } : { kind: 'error', status: result.status };
+            const provider = this._provider;
+            const result = await adminApi.postJson('test-events', { provider, eventType: this._eventType });
+            this._send = result.ok ? { kind: 'sent', result: result.data, provider } : { kind: 'error', status: result.status };
         }
         _onProviderChange(e) {
             this._provider = e.target.value;
@@ -1322,8 +1358,9 @@ var PaySignalAdmin = (function (exports) {
         _onEventTypeChange(e) {
             this._eventType = e.target.value;
         }
-        _openInDeliveries(eventId) {
-            adminNavigate(`/deliveries?event=${encodeURIComponent(eventId)}`);
+        /** The event's deliveries, under the provider it was sent through. */
+        _openInDeliveries(eventId, provider) {
+            adminNavigate(`/deliveries?${filterQuery({ kind: 'event', value: eventId, provider })}`);
         }
         render() {
             return b `
@@ -1385,7 +1422,7 @@ var PaySignalAdmin = (function (exports) {
                         <strong>${send.result.ok ? 'Sent.' : 'Not sent.'}</strong>
                         <span>${send.result.detail}</span>
                         ${n(send.result.eventId, eventId => b `
-                            <button type="button" class="admin-btn" @click=${() => this._openInDeliveries(eventId)}>
+                            <button type="button" class="admin-btn" @click=${() => this._openInDeliveries(eventId, send.provider)}>
                                 Open in Deliveries
                             </button>
                         `)}
@@ -1502,7 +1539,7 @@ var PaySignalAdmin = (function (exports) {
             super.connectedCallback();
             initTheme();
             // Read once, straight from the markup the server wrote: they never change after load.
-            adminApi.init(this.getAttribute('token-url') ?? '', this.getAttribute('token-field') ?? '');
+            adminApi.init(this.getAttribute('token-url') ?? '', this.getAttribute('token-field') ?? '', this.getAttribute('app-root') ?? '');
             this._route = parseRoute();
             window.addEventListener('popstate', this._onPopState);
             void this._boot();
@@ -1541,7 +1578,7 @@ var PaySignalAdmin = (function (exports) {
                     return b `
                     <main class="admin-main">
                         <p>Sign in to the app first, then reopen this page.</p>
-                        <a href="/">Go to the app</a>
+                        <a href=${adminApi.appRoot}>Go to the app</a>
                     </main>
                 `;
                 case 'forbidden':

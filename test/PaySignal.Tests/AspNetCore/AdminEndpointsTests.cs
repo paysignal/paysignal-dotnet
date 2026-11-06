@@ -242,6 +242,17 @@ public class AdminEndpointsTests
 
         // The page resolves its API and assets against this, so without the path base it never loads.
         html.Should().Contain("<base href=\"/myapp/paysignal/admin/\">");
+        html.Should().Contain("app-root=\"/myapp/\"");
+    }
+
+    [Fact]
+    public async Task without_a_path_base_the_app_starts_at_the_root()
+    {
+        var client = await ClientAsync(Allowed);
+
+        var html = await client.GetStringAsync("/paysignal/admin");
+
+        html.Should().Contain("app-root=\"/\"");
     }
 
     [Fact]
