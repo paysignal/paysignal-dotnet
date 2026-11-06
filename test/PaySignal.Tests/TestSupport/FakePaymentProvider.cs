@@ -7,6 +7,9 @@ internal sealed class FakePaymentProvider(string name = "fake") : IPaymentProvid
 
     public WebhookOutcome Outcome { get; set; } = WebhookOutcome.Accepted();
 
+    /// <summary>Thrown by the webhook read instead of returning <see cref="Outcome"/>, when set.</summary>
+    public Exception? ReadFailure { get; set; }
+
     public List<CheckoutRequest> CheckoutRequests { get; } = [];
 
     public List<PortalRequest> PortalRequests { get; } = [];
@@ -17,7 +20,7 @@ internal sealed class FakePaymentProvider(string name = "fake") : IPaymentProvid
 
     public Task<WebhookOutcome> ReadWebhookAsync(
         WebhookRequest request, DateTimeOffset now, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Outcome);
+        ReadFailure is null ? Task.FromResult(Outcome) : Task.FromException<WebhookOutcome>(ReadFailure);
 
     public Task<CheckoutSession> CreateCheckoutAsync(
         CheckoutRequest request, CancellationToken cancellationToken = default)

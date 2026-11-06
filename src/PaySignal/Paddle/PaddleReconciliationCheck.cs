@@ -198,10 +198,11 @@ internal sealed class PaddleReconciliationCheck : IProviderReconciliationCheck
             }
             else if (entry.Outcome == DeliveryOutcome.HandlerFailed)
             {
+                // With no handler named, the delivery failed outside them, and the entry's detail says how.
                 var failed = string.Join(", ", entry.Handlers.Where(h => !h.Succeeded).Select(h => h.Handler));
                 yield return new ReconciliationFlag(
                     ReconciliationFlagKind.HandlerFailed, entry.ReceivedAt, entry.EventId, entry.EventType,
-                    string.IsNullOrEmpty(failed) ? "A handler failed." : $"{failed} failed, so Paddle was asked to redeliver.");
+                    string.IsNullOrEmpty(failed) ? entry.Detail ?? "A handler failed." : $"{failed} failed, so Paddle was asked to redeliver.");
             }
         }
     }

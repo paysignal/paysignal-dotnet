@@ -3,7 +3,9 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using PaySignal.AspNetCore;
 using PaySignal.Tests.TestSupport;
 
@@ -80,6 +82,67 @@ public class MapPaySignalTests
         var response = await app.GetTestClient().PostAsync("/paysignal/webhook/fake", new StringContent("{}"));
 
         response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+    }
+
+    // ── The body limit ────────────────────────────────────────────────────────
+
+    private static async Task<WebApplication> AppAsync(FakePaymentProvider provider, params KeyValuePair<string, string?>[] settings)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Configuration.AddInMemoryCollection(settings);
+        var logs = new CapturedLogs();
+        builder.Logging.ClearProviders().AddProvider(logs.Provider);
+        builder.Services.AddSingleton(logs);
+        builder.Services.AddSingleton<HandledSignals>();
+        builder.Services
+            .AddPaySignal(builder.Configuration)
+            .WithProviders(provider)
+            .AddHandler<Purchased, RecordingHandler<Purchased>>();
+
+        var app = builder.Build();
+        app.MapPaySignal();
+        await app.StartAsync();
+        return app;
+    }
+
+    private static FakePaymentProvider Purchasing() =>
+        new("fake") { Outcome = WebhookOutcome.Accepted(Signals.Purchased()) };
+
+    [Fact]
+    public async Task a_body_over_the_limit_is_refused_with_413_and_reaches_no_handler()
+    {
+        await using var app = await AppAsync(Purchasing());
+        var body = new string('x', PaySignalOptions.DefaultMaxWebhookBodyBytes + 1);
+
+        var response = await app.GetTestClient().PostAsync("/paysignal/webhook/fake", new StringContent(body));
+
+        response.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+        app.Services.GetRequiredService<HandledSignals>().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(10, HttpStatusCode.OK)]
+    [InlineData(11, HttpStatusCode.RequestEntityTooLarge)]
+    public async Task the_limit_is_a_setting(int bodyBytes, HttpStatusCode expected)
+    {
+        await using var app = await AppAsync(Purchasing(), new KeyValuePair<string, string?>("PaySignal:MaxWebhookBodyBytes", "10"));
+
+        var response = await app.GetTestClient().PostAsync("/paysignal/webhook/fake", new StringContent(new string('x', bodyBytes)));
+
+        response.StatusCode.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task a_body_over_the_limit_is_logged_as_a_warning()
+    {
+        await using var app = await AppAsync(Purchasing(), new KeyValuePair<string, string?>("PaySignal:MaxWebhookBodyBytes", "10"));
+
+        await app.GetTestClient().PostAsync("/paysignal/webhook/fake", new StringContent(new string('x', 11)));
+
+        app.Services.GetRequiredService<CapturedLogs>().Should().ContainSingle(l => l.Message.StartsWith("Refused"))
+            .Which.Should().Be(new LogLine(
+                LogLevel.Warning, "Refused a fake webhook larger than MaxWebhookBodyBytes (10 bytes), not read in full or verified.", null));
     }
 
     [Fact]

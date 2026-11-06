@@ -18,21 +18,33 @@ public interface IPaySignal
     /// and, if the provider supplied one, where to send the buyer.
     /// </summary>
     /// <exception cref="PaySignalException">No such provider, or the provider is not configured or refused the request.</exception>
+    /// <exception cref="TaskCanceledException">
+    /// The provider didn't answer within the client's time limit, or <paramref name="cancellationToken"/> was cancelled.
+    /// </exception>
     Task<CheckoutSession> CreateCheckoutAsync(
         CheckoutRequest request, string? provider = null, CancellationToken cancellationToken = default);
 
     /// <summary>Returns the URL of the provider's customer portal for a buyer.</summary>
     /// <exception cref="PaySignalException">No such provider, or the provider is not configured or refused the request.</exception>
+    /// <exception cref="TaskCanceledException">
+    /// The provider didn't answer within the client's time limit, or <paramref name="cancellationToken"/> was cancelled.
+    /// </exception>
     Task<Uri> CreatePortalSessionAsync(
         PortalRequest request, string? provider = null, CancellationToken cancellationToken = default);
 
     /// <summary>Reads a transaction from the provider, for the fallback where the buyer's return races the webhook.</summary>
     /// <exception cref="PaySignalException">No such provider, or the provider is not configured or refused the request.</exception>
+    /// <exception cref="TaskCanceledException">
+    /// The provider didn't answer within the client's time limit, or <paramref name="cancellationToken"/> was cancelled.
+    /// </exception>
     Task<PurchaseLookup> GetPurchaseAsync(
         string transactionId, string? provider = null, CancellationToken cancellationToken = default);
 
     /// <summary>Cancels a subscription immediately. A subscription already cancelled is left alone.</summary>
     /// <exception cref="PaySignalException">No such provider, or the provider is not configured or refused the request.</exception>
+    /// <exception cref="TaskCanceledException">
+    /// The provider didn't answer within the client's time limit, or <paramref name="cancellationToken"/> was cancelled.
+    /// </exception>
     Task CancelSubscriptionAsync(
         string subscriptionId, string? provider = null, CancellationToken cancellationToken = default);
 }

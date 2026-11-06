@@ -10,11 +10,11 @@ public class WebhookReceiverTests
     private static readonly WebhookRequest Anything = new("{}", []);
 
     private static async Task<WebhookStatus> ReceiveAsync(
-        ServiceProvider host, string provider = "fake")
+        ServiceProvider host, string provider = "fake", CancellationToken cancellationToken = default)
     {
         await using var scope = host.CreateAsyncScope();
         var receiver = scope.ServiceProvider.GetRequiredService<IWebhookReceiver>();
-        return await receiver.ReceiveAsync(provider, Anything, CancellationToken.None);
+        return await receiver.ReceiveAsync(provider, Anything, cancellationToken);
     }
 
     [Fact]
@@ -86,6 +86,37 @@ public class WebhookReceiverTests
         (await ReceiveAsync(host)).Should().Be(WebhookStatus.HandlerFailed);
         host.GetRequiredService<HandledSignals>().Should().Equal(
             "ThrowingHandler:Purchased", "RecordingHandler:Purchased");
+    }
+
+    [Fact]
+    public async Task a_handler_whose_own_call_times_out_fails_and_the_handlers_after_it_still_run()
+    {
+        // HttpClient reports its timeout as a TaskCanceledException, which is not the request being cancelled.
+        var provider = new FakePaymentProvider { Outcome = WebhookOutcome.Accepted(Signals.Purchased()) };
+        var host = TestHost.Build(builder => builder
+            .WithProviders(provider)
+            .AddHandler<Purchased, TimingOutHandler<Purchased>>()
+            .AddHandler<Purchased, RecordingHandler<Purchased>>());
+
+        (await ReceiveAsync(host)).Should().Be(WebhookStatus.HandlerFailed);
+        host.GetRequiredService<HandledSignals>().Should().Equal(
+            "TimingOutHandler:Purchased", "RecordingHandler:Purchased");
+    }
+
+    [Fact]
+    public async Task a_cancelled_request_stops_the_handlers_after_it()
+    {
+        var provider = new FakePaymentProvider { Outcome = WebhookOutcome.Accepted(Signals.Purchased()) };
+        var host = TestHost.Build(builder => builder
+            .WithProviders(provider)
+            .AddHandler<Purchased, CancellingHandler<Purchased>>()
+            .AddHandler<Purchased, RecordingHandler<Purchased>>());
+        var request = host.GetRequiredService<RequestCancellation>();
+
+        var receive = () => ReceiveAsync(host, cancellationToken: request.Source.Token);
+
+        await receive.Should().ThrowAsync<OperationCanceledException>();
+        host.GetRequiredService<HandledSignals>().Should().Equal("CancellingHandler:Purchased");
     }
 
     [Fact]
@@ -197,6 +228,73 @@ public class WebhookReceiverTests
         line.Level.Should().Be(LogLevel.Error);
         line.Message.Should().Be("fake Purchased evt_7 txn=txn_7 sub=sub_7: ThrowingHandler`1 failed.");
         line.Exception.Should().BeOfType<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task a_handler_that_timed_out_is_logged_as_an_error_with_its_exception()
+    {
+        var provider = new FakePaymentProvider { Outcome = WebhookOutcome.Accepted(PurchaseWithIds) };
+        var host = TestHost.Build(builder => builder
+            .WithProviders(provider)
+            .AddHandler<Purchased, TimingOutHandler<Purchased>>());
+
+        await ReceiveAsync(host);
+
+        var line = host.GetRequiredService<CapturedLogs>().Should().ContainSingle().Subject;
+        line.Level.Should().Be(LogLevel.Error);
+        line.Message.Should().Be("fake Purchased evt_7 txn=txn_7 sub=sub_7: TimingOutHandler`1 failed.");
+        line.Exception.Should().BeOfType<TaskCanceledException>();
+    }
+
+    [Fact]
+    public async Task a_read_that_throws_is_logged_as_an_error_and_the_exception_goes_on_to_the_host()
+    {
+        var provider = new FakePaymentProvider { ReadFailure = new HttpRequestException("The provider did not answer.") };
+        var host = TestHost.Build(builder => builder.WithProviders(provider));
+
+        var receive = () => ReceiveAsync(host);
+
+        await receive.Should().ThrowAsync<HttpRequestException>();
+        var line = host.GetRequiredService<CapturedLogs>().Should().ContainSingle().Subject;
+        line.Level.Should().Be(LogLevel.Error);
+        line.Message.Should().Be(
+            "fake webhook failed: HttpRequestException was thrown while the delivery was read or dispatched, "
+            + "so the provider will deliver it again.");
+        line.Exception.Should().BeOfType<HttpRequestException>();
+    }
+
+    [Fact]
+    public async Task a_dispatcher_that_throws_is_logged_with_the_event_it_was_dispatching()
+    {
+        var provider = new FakePaymentProvider { Outcome = WebhookOutcome.Accepted(PurchaseWithIds) };
+        var host = TestHost.Build(
+            builder => builder.WithProviders(provider),
+            services => services.AddScoped<ISignalDispatcher, ThrowingDispatcher>());
+
+        var receive = () => ReceiveAsync(host);
+
+        await receive.Should().ThrowAsync<InvalidOperationException>();
+        host.GetRequiredService<CapturedLogs>().Should().ContainSingle().Which.Message.Should().Be(
+            "fake webhook evt_7 failed: InvalidOperationException was thrown while the delivery was read or dispatched, "
+            + "so the provider will deliver it again.");
+    }
+
+    [Fact]
+    public async Task a_request_cancelled_while_the_handlers_run_is_logged_as_a_warning()
+    {
+        var provider = new FakePaymentProvider { Outcome = WebhookOutcome.Accepted(PurchaseWithIds) };
+        var host = TestHost.Build(builder => builder
+            .WithProviders(provider)
+            .AddHandler<Purchased, CancellingHandler<Purchased>>());
+        var request = host.GetRequiredService<RequestCancellation>();
+
+        var receive = () => ReceiveAsync(host, cancellationToken: request.Source.Token);
+
+        await receive.Should().ThrowAsync<OperationCanceledException>();
+        var line = host.GetRequiredService<CapturedLogs>().Should().ContainSingle().Subject;
+        line.Level.Should().Be(LogLevel.Warning);
+        line.Message.Should().Be(
+            "fake webhook evt_7 failed: The request was cancelled before the delivery finished, so the provider will deliver it again.");
     }
 
     [Fact]

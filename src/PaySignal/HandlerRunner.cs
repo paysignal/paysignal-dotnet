@@ -49,8 +49,11 @@ internal sealed class HandlerRunner<TSignal> : HandlerRunner
             }
             // A failing handler must not stop the others: they run again on redelivery either way,
             // and one broken email should not leave a licence ungranted. A cancelled request is not
-            // a handler failure, and is left to stop everything.
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            // a handler failure, and is left to stop everything. Only the request's own token says
+            // so: a handler whose HTTP call times out throws TaskCanceledException too, and that is
+            // a failure like any other.
+            catch (Exception exception) when (
+                exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 failed++;
                 outcomes.Add(new HandlerOutcome(handler.GetType().Name, Succeeded: false, exception.GetType().Name));

@@ -14,6 +14,16 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
 {
     public const string HttpClientName = "paddle";
 
+    /// <summary>The version of Paddle's API every call asks for, in the <c>Paddle-Version</c> header.</summary>
+    public const string ApiVersion = "1";
+
+    // Paddle's error reply says what was wrong, but nothing bounds its size, and the message goes wherever
+    // the app logs it.
+    internal const int MaxReplyInMessage = 2048;
+
+    /// <summary>How long a call waits for Paddle before it gives up.</summary>
+    public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
+
     /// <summary>
     /// Sends one request and returns the response's <c>data</c> object. A response with no
     /// <c>data</c> object, such as an empty success, returns an element of kind
@@ -129,7 +139,7 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
 
             throw new PaySignalException(
                 $"Paddle refused to {operation} at {host}{(mismatch is null ? string.Empty : $" ({mismatch})")}: "
-                + $"{(int)response.StatusCode} {response.StatusCode}{permissionHint} — {responseBody}");
+                + $"{(int)response.StatusCode} {response.StatusCode}{permissionHint} — {Excerpt(responseBody)}");
         }
 
         try
@@ -141,6 +151,17 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
         {
             throw new PaySignalException($"Paddle's reply to {operation} was not JSON.", exception);
         }
+    }
+
+    /// <summary>The reply as it is, or its start when it runs past <see cref="MaxReplyInMessage"/>.</summary>
+    internal static string Excerpt(string reply)
+    {
+        if (reply.Length <= MaxReplyInMessage)
+            return reply;
+
+        // Never half a surrogate pair, which would print as a broken character.
+        var cut = char.IsHighSurrogate(reply[MaxReplyInMessage - 1]) ? MaxReplyInMessage - 1 : MaxReplyInMessage;
+        return $"{reply[..cut]}… (cut at {cut} of {reply.Length} characters)";
     }
 
     /// <summary>

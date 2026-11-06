@@ -180,6 +180,18 @@ public class PaddleProviderCallsTests
     }
 
     [Fact]
+    public async Task a_refusal_keeps_no_more_than_2_KB_of_paddles_reply()
+    {
+        var reply = """{"error":{"detail":"%"}}""".Replace("%", new string('x', 10_000), StringComparison.Ordinal);
+        var http = Replying(HttpStatusCode.BadRequest, reply);
+
+        var create = () => PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout());
+
+        var message = (await create.Should().ThrowAsync<PaySignalException>()).Which.Message;
+        message.Should().EndWith($"— {reply[..2048]}… (cut at 2048 of {reply.Length} characters)");
+    }
+
+    [Fact]
     public async Task checkout_reports_what_paddle_said_when_it_refuses()
     {
         var http = Replying(HttpStatusCode.BadRequest, """{"error":{"code":"invalid_field"}}""");
