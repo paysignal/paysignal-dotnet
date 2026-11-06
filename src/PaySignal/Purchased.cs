@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace PaySignal;
 
 /// <summary>
@@ -22,10 +24,10 @@ namespace PaySignal;
 public sealed record Purchased(
     string Provider,
     PaymentRefs Refs,
-    string Subject,
-    string Plan,
-    IReadOnlyDictionary<string, string> AppData,
-    DateTimeOffset? TermEndsAt = null,
+    [property: JsonPropertyName("subject")] string Subject,
+    [property: JsonPropertyName("plan")] string Plan,
+    [property: JsonPropertyName("appData")] IReadOnlyDictionary<string, string> AppData,
+    [property: JsonPropertyName("termEndsAt")] DateTimeOffset? TermEndsAt = null,
     string? EventId = null,
     DateTimeOffset? OccurredAt = null)
     : PaymentSignal(Provider, Refs, EventId, OccurredAt)
@@ -34,5 +36,6 @@ public sealed record Purchased(
     /// The provider's ids for every price the payment bought, the one the checkout was signed for among
     /// them, so an app can check the plan against what was paid for.
     /// </summary>
+    [JsonPropertyName("priceIds")]
     public IReadOnlyList<string> PriceIds { get; init; } = [];
 }
