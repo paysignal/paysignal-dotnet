@@ -8,7 +8,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>PaySignal.DynamoDb</PackageId>
     <!-- In step with PaySignal's own version: the two are packed and vendored together. -->
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <Authors>paysignal</Authors>
     <Description>Keeps PaySignal's delivery log, which its admin area lists, in a DynamoDB table. A package of its own so PaySignal itself takes no AWS dependency.</Description>
     <RepositoryUrl>https://github.com/paysignal/paysignal-dotnet</RepositoryUrl>

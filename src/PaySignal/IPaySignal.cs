@@ -24,7 +24,10 @@ public interface IPaySignal
     Task<CheckoutSession> CreateCheckoutAsync(
         CheckoutRequest request, string? provider = null, CancellationToken cancellationToken = default);
 
-    /// <summary>Returns the URL of the provider's customer portal for a buyer.</summary>
+    /// <summary>
+    /// Returns the URL of the provider's customer portal for a buyer: the page of the one subscription the request
+    /// names, where the provider has one, or the portal's overview.
+    /// </summary>
     /// <exception cref="PaySignalException">No such provider, or the provider is not configured or refused the request.</exception>
     /// <exception cref="TaskCanceledException">
     /// The provider didn't answer within the client's time limit, or <paramref name="cancellationToken"/> was cancelled.
