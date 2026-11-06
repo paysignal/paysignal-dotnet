@@ -226,12 +226,15 @@ app.MapPaySignal();   // also maps /paysignal/admin
   log is off.
 
 The page follows the app's path base: under `UsePathBase("/myapp")` it is at `/myapp/paysignal/admin`, and
-its "Go to the app" link goes to `/myapp/`. A launcher on the app's own pages, such as `@paysignal/ui`'s
-`<paysignal-admin-open>`, can't see the path base, so set its `href` to `/myapp/paysignal/admin` there. A call that changes something, which today is sending a test
-event, must be JSON (anything else is a 415) and carry an `X-PaySignal-Admin` header (without it, a 400). The
-page sends both. A page on another origin cannot send that header without the browser asking the app first,
-so a forged cross-site post never carries it, unless the app's own CORS policy lets other origins send
-credentialed requests with any header.
+its "Go to the app" link goes to `/myapp/`. The paths the app gives it are used as they are, so they include
+the path base: `TokenFrom("/myapp/authstack/refresh")`, `LinkTo("license", "/myapp/admin/licenses/{id}")`.
+So does a launcher on the app's own pages, such as `@paysignal/ui`'s `<paysignal-admin-open>`, which can't
+see the path base: set its `href` to `/myapp/paysignal/admin`.
+
+A call that changes something, which today is sending a test event, must be JSON (anything else is a 415)
+and carry an `X-PaySignal-Admin` header (without it, a 400). The page sends both. A page on another origin
+cannot send that header without the browser asking the app first, so a forged cross-site post never carries
+it, unless the app's own CORS policy lets other origins send credentialed requests with any header.
 
 ### The Setup page
 
@@ -324,7 +327,9 @@ skipped with a warning that names its keys, rather than failing every page whose
 
 `UseInMemoryLog()` keeps the log in the process instead, for tests and trying the page out; it is lost on
 restart. An app can supply its own store with `UseLog(services => new MyLog(…))`, implementing
-`IWebhookLog` (write) and `IWebhookLogReader` (read).
+`IWebhookLog` (write) and `IWebhookLogReader` (read). Its reader answers every `DeliveryFilterKind`:
+Reconciliation reads one provider's deliveries (`DeliveryFilter.ByProvider`), and an id filter names its
+provider. A store that keeps entries in a list can answer with `DeliveryFilter.Matches`.
 
 **Unauthenticated requests write entries too**: a rejected or misaddressed delivery is exactly what the
 log is for. Anyone who can reach the webhook URL can therefore add entries; the time to live bounds the
@@ -379,8 +384,8 @@ deliveries, under their own key, so another provider's deliveries, or junk poste
 does not exist, take none of its pages. When Paddle's deliveries in the window fill more than one read, it
 compares only what Paddle delivered after the oldest entry it read. Paddle's events and notifications are
 read newest first, 2,000 of each at most. When the notifications are cut there, events are checked for having
-been sent only back to the oldest notification read; when the events are, only the newest 2,000 are checked. Each cut is a warning, and the page then shows the
-report as incomplete rather than all clear.
+been sent only back to the oldest notification read; when the events are, only the newest 2,000 are checked.
+Each cut is a warning, and the page then shows the report as incomplete rather than all clear.
 
 When more than one destination signs with this app's secret, or none does, reconciliation cannot
 tell which one is this app's and says to fix Setup first, the same way Setup itself would already be
@@ -393,8 +398,9 @@ Counts, not money — the provider's own dashboard already covers revenue; Pulse
 dashboard cannot show, the gap Reconciliation catches. Reads the log only: deliveries per day for the last
 two weeks, by UTC day (by outcome and by signal), the time since the last delivery of any kind, and how long
 delivery takes after the provider says an event happened. That lag is a median and a 95th percentile over
-each event's first attempt, so a retry after a handler failed, or a replay from the provider's dashboard,
-hours later, does not read as hours of lag; a rejected or unknown-provider entry carries no time to compare.
+each event's first attempt in the window, so a retry after a handler failed, or a replay from the provider's
+dashboard, hours later, does not read as hours of lag (a replay of an event older than the window still
+does); a rejected or unknown-provider entry carries no time to compare.
 A log large enough to fill this page in one pass shows a note that the counts are a lower bound rather than
 reading it in full. Deliveries and Reconciliation show times in the reader's own zone, and name it.
 

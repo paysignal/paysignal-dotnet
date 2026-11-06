@@ -2,7 +2,8 @@ namespace PaySignal.Pulse;
 
 /// <summary>
 /// How long an event took to arrive after the provider says it happened, over the events in the window that
-/// carry an <c>occurred_at</c> (a rejected or unknown-provider entry does not), each by its first attempt only.
+/// carry an <c>occurred_at</c> (a rejected or unknown-provider entry does not), each by its first attempt in
+/// the window only.
 /// A median and a 95th percentile rather than a mean and a maximum, so one slow outlier does not set the
 /// figure. A delivery that arrived before its own <c>occurred_at</c>, by the clocks, is left out: it is clock
 /// skew, not lag.

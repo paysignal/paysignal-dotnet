@@ -202,8 +202,9 @@ internal static class AdminEndpoints
 
     /// <summary>
     /// One page of the delivery log, newest first, narrowed by at most one filter: <c>linkType</c> (with
-    /// <c>linkId</c> or without), <c>event</c>, <c>transaction</c>, <c>subscription</c> or <c>customer</c>.
-    /// Each link carries the app's page for it, when <see cref="AdminOptions.LinkTo"/> named one.
+    /// <c>linkId</c> or without), <c>event</c>, <c>transaction</c>, <c>subscription</c> or <c>customer</c>,
+    /// each of those four with <c>provider</c> or without, or <c>provider</c> alone. Each link carries the
+    /// app's page for it, when <see cref="AdminOptions.LinkTo"/> named one.
     /// </summary>
     private static async Task<IResult> ListDeliveriesAsync(
         HttpContext context, IReadOnlyDictionary<string, string> linkUrls, CancellationToken cancellationToken)
