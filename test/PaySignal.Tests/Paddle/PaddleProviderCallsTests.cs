@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using PaySignal.Tests.Paddle.TestSupport;
 using PaySignal.Paddle;
@@ -313,16 +314,80 @@ public class PaddleProviderCallsTests
 
     // ── CreatePortalSessionAsync ──────────────────────────────────────────────
 
-    private const string PortalReply = """{"data":{"urls":{"general":{"overview":"https://paddle.test/p"}}}}""";
+    private const string Overview = "https://paddle.test/cpl_1?action=overview&token=pga_1";
+
+    private static readonly string PortalReply = PortalReplyWith(subscriptions: null);
+
+    private static string SubscriptionPage(string subscriptionId) =>
+        $"https://paddle.test/cpl_1?action=view_subscription&subscription_id={subscriptionId}&token=pga_1";
+
+    // A portal session as Paddle answers one: the overview, and urls.subscriptions when given (as JSON).
+    private static string PortalReplyWith(string? subscriptions)
+    {
+        var urls = new JsonObject { ["general"] = new JsonObject { ["overview"] = Overview } };
+        if (subscriptions is not null)
+            urls["subscriptions"] = JsonNode.Parse(subscriptions);
+
+        return new JsonObject { ["data"] = new JsonObject { ["urls"] = urls } }.ToJsonString();
+    }
+
+    // The links Paddle sends for each subscription asked for, in its reply's shape.
+    private static string PortalReplyFor(params string[] subscriptionIds) =>
+        PortalReplyWith("[" + string.Join(",", subscriptionIds.Select(id => $$"""
+            {
+              "id": "{{id}}",
+              "cancel_subscription": "https://paddle.test/cpl_1?action=cancel_subscription&subscription_id={{id}}&token=pga_1",
+              "update_subscription_payment_method": "https://paddle.test/cpl_1?action=update_subscription_payment_method&subscription_id={{id}}&token=pga_1",
+              "view_subscription": "{{SubscriptionPage(id)}}"
+            }
+            """)) + "]");
 
     [Fact]
-    public async Task portal_session_returns_the_overview_url()
+    public async Task portal_session_without_subscriptions_returns_the_overview()
     {
         var http = Replying(HttpStatusCode.OK, PortalReply);
 
         var url = await PaddleTestHost.Provider(http).CreatePortalSessionAsync(new PortalRequest("ctm_1"));
 
-        url.Should().Be(new Uri("https://paddle.test/p"));
+        url.Should().Be(new Uri(Overview));
+    }
+
+    [Fact]
+    public async Task portal_session_for_one_subscription_returns_that_subscriptions_page()
+    {
+        var http = Replying(HttpStatusCode.OK, PortalReplyFor("sub_1"));
+
+        var url = await PaddleTestHost.Provider(http).CreatePortalSessionAsync(new PortalRequest("ctm_1", ["sub_1"]));
+
+        url.Should().Be(new Uri(SubscriptionPage("sub_1")));
+    }
+
+    [Fact]
+    public async Task portal_session_for_several_subscriptions_returns_the_overview()
+    {
+        var http = Replying(HttpStatusCode.OK, PortalReplyFor("sub_1", "sub_2"));
+
+        var url = await PaddleTestHost.Provider(http).CreatePortalSessionAsync(new PortalRequest("ctm_1", ["sub_1", "sub_2"]));
+
+        url.Should().Be(new Uri(Overview));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("""[{"id":"sub_2","view_subscription":"https://paddle.test/cpl_1?action=view_subscription&subscription_id=sub_2"}]""")]
+    [InlineData("""[{"id":"sub_1","cancel_subscription":"https://paddle.test/cpl_1?action=cancel_subscription&subscription_id=sub_1"}]""")]
+    [InlineData("""[{"id":"sub_1","view_subscription":null}]""")]
+    [InlineData("""[{"id":"sub_1","view_subscription":"not a link"}]""")]
+    public async Task portal_session_for_one_subscription_returns_the_overview_when_paddle_sends_no_page_for_it(
+        string? subscriptions)
+    {
+        var http = Replying(HttpStatusCode.OK, PortalReplyWith(subscriptions));
+
+        var url = await PaddleTestHost.Provider(http).CreatePortalSessionAsync(new PortalRequest("ctm_1", ["sub_1"]));
+
+        url.Should().Be(new Uri(Overview));
     }
 
     [Fact]

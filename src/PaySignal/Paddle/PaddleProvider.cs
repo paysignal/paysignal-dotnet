@@ -136,6 +136,12 @@ public sealed class PaddleProvider : IPaymentProvider
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Paddle answers with a link to the portal's overview, and a set of links for each subscription asked for.
+    /// For a request that names one subscription, the URL is that subscription's page (its
+    /// <c>view_subscription</c> link). For none or several, or when Paddle sends no page for it, the URL is the
+    /// overview.
+    /// </remarks>
     public async Task<Uri> CreatePortalSessionAsync(
         PortalRequest request, CancellationToken cancellationToken = default)
     {
@@ -156,7 +162,16 @@ public sealed class PaddleProvider : IPaymentProvider
                 cancellationToken)
             .ConfigureAwait(false);
 
-        var portalUrl = data.ObjectOf("urls")?.ObjectOf("general")?.TextOf("overview");
+        var urls = data.ObjectOf("urls");
+
+        // One subscription: its own page, so a buyer with several lands on the one the app showed them,
+        // not on a list of all of them.
+        if (urls is { } links
+            && request.SubscriptionIds is [var subscriptionId]
+            && SubscriptionPageOf(links, subscriptionId) is { } subscriptionPage)
+            return subscriptionPage;
+
+        var portalUrl = urls?.ObjectOf("general")?.TextOf("overview");
         if (portalUrl is null || !Uri.TryCreate(portalUrl, UriKind.Absolute, out var portalUri))
             throw new PaySignalException("Paddle did not return a portal URL.");
 
@@ -273,6 +288,18 @@ public sealed class PaddleProvider : IPaymentProvider
         customData[PaddleEvents.SignatureKey] =
             CheckoutSignature.Sign(signingKey, request.PriceId, request.Subject, request.Plan, appData);
         return customData;
+    }
+
+    // The portal page of one subscription, from a portal session's urls, or null when Paddle sent no usable link
+    // for it: the buyer then gets the overview rather than an error.
+    private static Uri? SubscriptionPageOf(JsonElement urls, string subscriptionId)
+    {
+        var page = urls.ArrayOf("subscriptions")
+            .Where(links => links.TextOf("id") == subscriptionId)
+            .Select(links => links.TextOf("view_subscription"))
+            .FirstOrDefault();
+
+        return Uri.TryCreate(page, UriKind.Absolute, out var pageUri) ? pageUri : null;
     }
 
     private static WebhookOutcome Reject(SignatureCheck check, TimeSpan tolerance) => check switch

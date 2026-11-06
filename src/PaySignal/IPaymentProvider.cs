@@ -38,7 +38,10 @@ public interface IPaymentProvider
     Task<CheckoutSession> CreateCheckoutAsync(
         CheckoutRequest request, CancellationToken cancellationToken = default);
 
-    /// <summary>Opens a session on the provider's customer portal and returns where to send the buyer.</summary>
+    /// <summary>
+    /// Opens a session on the provider's customer portal and returns where to send the buyer: the page of the one
+    /// subscription the request names, where the provider has one, or the portal's overview.
+    /// </summary>
     /// <exception cref="PaySignalException">The provider is not configured or refused the request.</exception>
     Task<Uri> CreatePortalSessionAsync(
         PortalRequest request, CancellationToken cancellationToken = default);
