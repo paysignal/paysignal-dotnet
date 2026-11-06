@@ -17,6 +17,7 @@ internal static class TestHost
         services.AddSingleton(logs);
         services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logs.Provider));
         services.AddSingleton<HandledSignals>();
+        services.AddSingleton<RequestCancellation>();
 
         // Anything the test registers first wins over PaySignal's defaults, as it would for an app.
         beforePaySignal?.Invoke(services);

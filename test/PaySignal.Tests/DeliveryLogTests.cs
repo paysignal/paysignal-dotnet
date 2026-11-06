@@ -26,11 +26,12 @@ public class DeliveryLogTests
             handlers?.Invoke(builder);
         });
 
-    private static async Task<WebhookStatus> ReceiveAsync(ServiceProvider host, string provider = "fake")
+    private static async Task<WebhookStatus> ReceiveAsync(
+        ServiceProvider host, string provider = "fake", CancellationToken cancellationToken = default)
     {
         await using var scope = host.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<IWebhookReceiver>()
-            .ReceiveAsync(provider, Anything, CancellationToken.None);
+            .ReceiveAsync(provider, Anything, cancellationToken);
     }
 
     private static async Task<IReadOnlyList<WebhookLogEntry>> EntriesAsync(ServiceProvider host) =>
@@ -85,6 +86,83 @@ public class DeliveryLogTests
         entry.Handlers.Should().Equal(
             new HandlerOutcome("ThrowingHandler`1", Succeeded: false, "InvalidOperationException"),
             new HandlerOutcome("RecordingHandler`1", Succeeded: true));
+    }
+
+    [Fact]
+    public async Task a_handler_that_times_out_is_logged_as_failed_and_the_handlers_after_it_still_run()
+    {
+        var host = Host(
+            new FakePaymentProvider { Outcome = WebhookOutcome.Accepted(PurchaseWithIds) },
+            builder => builder
+                .AddHandler<Purchased, TimingOutHandler<Purchased>>()
+                .AddHandler<Purchased, RecordingHandler<Purchased>>());
+
+        (await ReceiveAsync(host)).Should().Be(WebhookStatus.HandlerFailed);
+
+        var entry = (await EntriesAsync(host)).Should().ContainSingle().Subject;
+        entry.Outcome.Should().Be(DeliveryOutcome.HandlerFailed);
+        entry.Handlers.Should().Equal(
+            new HandlerOutcome("TimingOutHandler`1", Succeeded: false, "TaskCanceledException"),
+            new HandlerOutcome("RecordingHandler`1", Succeeded: true));
+    }
+
+    [Fact]
+    public async Task a_read_that_throws_is_logged_as_failed_by_its_exception_type_and_never_its_message()
+    {
+        var host = Host(new FakePaymentProvider { ReadFailure = new HttpRequestException("Answer from 10.0.0.7: 502") });
+
+        var receive = () => ReceiveAsync(host);
+
+        await receive.Should().ThrowAsync<HttpRequestException>();
+        var entry = (await EntriesAsync(host)).Should().ContainSingle().Subject;
+        entry.Provider.Should().Be("fake");
+        entry.Outcome.Should().Be(DeliveryOutcome.HandlerFailed);
+        entry.EventId.Should().BeNull();
+        entry.Detail.Should().Be(
+            "HttpRequestException was thrown while the delivery was read or dispatched, so the provider will deliver it again.");
+    }
+
+    [Fact]
+    public async Task a_dispatcher_that_throws_is_logged_as_failed_with_the_event_and_the_payments_ids()
+    {
+        var host = TestHost.Build(
+            builder => builder
+                .WithProviders(new FakePaymentProvider
+                {
+                    Outcome = WebhookOutcome.Accepted(PurchaseWithIds).WithEvent("evt_7", "transaction.completed", PurchaseWithIds.OccurredAt),
+                })
+                .AddAdmin(admin => admin.UseInMemoryLog()),
+            services => services.AddScoped<ISignalDispatcher, ThrowingDispatcher>());
+
+        var receive = () => ReceiveAsync(host);
+
+        await receive.Should().ThrowAsync<InvalidOperationException>();
+        var entry = (await EntriesAsync(host)).Should().ContainSingle().Subject;
+        entry.Outcome.Should().Be(DeliveryOutcome.HandlerFailed);
+        entry.EventId.Should().Be("evt_7");
+        entry.EventType.Should().Be("transaction.completed");
+        entry.Signal.Should().Be("Purchased");
+        entry.Refs.Should().Be(PurchaseWithIds.Refs);
+        entry.Detail.Should().StartWith("InvalidOperationException was thrown");
+    }
+
+    [Fact]
+    public async Task a_request_cancelled_while_the_handlers_run_is_logged_with_the_links_made_before_it()
+    {
+        var host = Host(
+            new FakePaymentProvider { Outcome = WebhookOutcome.Accepted(PurchaseWithIds) },
+            builder => builder
+                .AddHandler<Purchased, LinkingHandler>()
+                .AddHandler<Purchased, CancellingHandler<Purchased>>());
+        var request = host.GetRequiredService<RequestCancellation>();
+
+        var receive = () => ReceiveAsync(host, cancellationToken: request.Source.Token);
+
+        await receive.Should().ThrowAsync<OperationCanceledException>();
+        var entry = (await EntriesAsync(host)).Should().ContainSingle().Subject;
+        entry.Outcome.Should().Be(DeliveryOutcome.HandlerFailed);
+        entry.Detail.Should().Be("The request was cancelled before the delivery finished, so the provider will deliver it again.");
+        entry.Links.Should().Equal(new DeliveryLink("license", "L-ABC123"), new DeliveryLink("account", "A-1"));
     }
 
     [Fact]

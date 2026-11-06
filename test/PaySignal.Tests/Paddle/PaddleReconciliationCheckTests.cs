@@ -253,6 +253,26 @@ public class PaddleReconciliationCheckTests
     }
 
     [Fact]
+    public async Task an_entry_that_failed_outside_the_handlers_says_how_in_its_flag()
+    {
+        var http = new RoutedPaddleHttp()
+            .On("/notification-settings", HttpStatusCode.OK, Page(Destination()))
+            .On("/events", HttpStatusCode.OK, Page())
+            .On("/notifications", HttpStatusCode.OK, Page());
+        var check = Check(http);
+
+        const string detail = "HttpRequestException was thrown while the delivery was read or dispatched, so the provider will deliver it again.";
+        var log = LogWith(new WebhookLogEntry(Guid.NewGuid().ToString("N"), "paddle", Now.AddMinutes(-30), DeliveryOutcome.HandlerFailed)
+        {
+            Detail = detail,
+        });
+
+        var report = await check.CheckAsync(Context, log);
+
+        report.Flags.Should().ContainSingle().Which.Detail.Should().Be(detail);
+    }
+
+    [Fact]
     public async Task a_flagged_entry_for_another_provider_is_left_out()
     {
         var http = new RoutedPaddleHttp()
