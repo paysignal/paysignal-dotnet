@@ -162,10 +162,7 @@ public sealed class PaddleProvider : IPaymentProvider
             .ConfigureAwait(false);
 
         PaddleEvents.TryReadPurchase(data, _options.CheckoutSigningKey, eventId: null, occurredAt: null, out var purchase, out _);
-
-        // Paddle has taken payment once a transaction is paid. It moves on to completed about a second
-        // later, and the buyer can be back on the app's return page within that second.
-        return new PurchaseLookup(data.TextOf("status") is "paid" or "completed", purchase);
+        return new PurchaseLookup(PaddleEvents.IsPaidFor(data), purchase);
     }
 
     /// <inheritdoc />

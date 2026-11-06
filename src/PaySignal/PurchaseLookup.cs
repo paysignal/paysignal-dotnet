@@ -5,8 +5,10 @@ namespace PaySignal;
 /// races the webhook.
 /// </summary>
 /// <param name="IsCompleted">
-/// Whether the provider has taken payment. True as soon as it has, which can be a moment before the
-/// provider has finished processing the transaction and sent the webhook that raises <see cref="Purchased"/>.
+/// Whether the provider has taken payment and set up what it bought, such as its subscription, so that
+/// <paramref name="Purchase"/> carries everything the webhook's <see cref="Purchased"/> will. True as soon as
+/// both hold, which can be a moment before the provider has finished processing the transaction and sent
+/// that webhook.
 /// </param>
 /// <param name="Purchase">
 /// What the transaction says it was bought for, exactly as <see cref="Purchased"/> would have

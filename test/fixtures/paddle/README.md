@@ -3,7 +3,7 @@
 Recorded in Paddle's sandbox on 2026-11-05 and 2026-11-06 (UTC), against one app's checkout, then scrubbed
 (see [`../README.md`](../README.md)). The webhook bodies are the payloads Paddle delivered to the app's
 notification destination, read back through Paddle's notifications API, or, for the simulated ones, from the
-simulator's record of what it sent. The reads are the replies to `GET /transactions/{id}`. All of them come from two subscriptions on one test customer:
+simulator's record of what it sent. The edited one is a recorded payload with one field changed by hand. The reads are the replies to `GET /transactions/{id}`. All of them come from two subscriptions on one test customer:
 
 - `sub_01m6pwn4gza4r30f330zsfe54z`, bought through the app's checkout, then renewed, cancelled and
   un-cancelled, given a new card, refunded from the dashboard, moved to another price and paused

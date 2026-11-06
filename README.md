@@ -96,9 +96,11 @@ var session = await paySignal.CreateCheckoutAsync(
 
 `CheckoutRequest.ReturnUrl` isn't sent to Paddle, which drops it: the checkout page sends the buyer back to the
 `return-url` it was deployed with. The page the buyer lands on can arrive before the webhook, so it reads the
-transaction with `GetPurchaseAsync`. `IsCompleted` is true once Paddle has taken payment, with the transaction
-`paid` or `completed`: Paddle moves it on to `completed`, and sends `transaction.completed`, about a second
-after it is paid, and the buyer can be on that page within that second.
+transaction with `GetPurchaseAsync`. `IsCompleted` is true once Paddle has taken payment and, for a recurring
+price, made the subscription: the lookup's `Purchase` then names the subscription and the term end, as the
+webhook's `Purchased` will. That is while the transaction is still `paid`. Paddle moves it on to `completed`,
+and sends `transaction.completed`, about a second after it is paid, and the buyer can be on that page within
+that second.
 
 ## Configuration
 

@@ -191,6 +191,25 @@ internal static class PaddleEvents
         return true;
     }
 
+    /// <summary>
+    /// Whether Paddle has taken payment for a transaction and made what it bought, so that a purchase read
+    /// from it is the one its webhook raises.
+    /// </summary>
+    /// <remarks>
+    /// A transaction is <c>paid</c> once Paddle has taken payment, and <c>completed</c> about a second later,
+    /// when the buyer can already be back on the app's return page. A checkout of a recurring price gets its
+    /// <c>subscription_id</c> and <c>billing_period</c> in between, so until then it does not count: a purchase
+    /// read from it would lack both, and an app that saved it could never match the subscription's later signals.
+    /// </remarks>
+    /// <param name="transaction">The transaction payload.</param>
+    public static bool IsPaidFor(JsonElement transaction) => transaction.TextOf("status") switch
+    {
+        "completed" => true,
+        "paid" => !BuysRecurringPrice(transaction)
+            || (transaction.TextOf("subscription_id") is not null && transaction.ObjectOf("billing_period") is not null),
+        _ => false,
+    };
+
     private static PaymentSignal? ReadTransaction(
         JsonElement data, string? checkoutSigningKey, string? eventId, DateTimeOffset? occurredAt)
     {
@@ -217,19 +236,23 @@ internal static class PaddleEvents
     }
 
     // Each price the transaction bought, once, in Paddle's order.
-    private static IReadOnlyList<string> PriceIdsOf(JsonElement transaction)
-    {
-        if (transaction.ValueKind != JsonValueKind.Object
-            || !transaction.TryGetProperty("items", out var items)
-            || items.ValueKind != JsonValueKind.Array)
-            return [];
-
-        return items.EnumerateArray()
+    private static IReadOnlyList<string> PriceIdsOf(JsonElement transaction) =>
+        ItemsOf(transaction)
             .Select(item => item.ObjectOf("price")?.TextOf("id"))
             .OfType<string>()
             .Distinct(StringComparer.Ordinal)
             .ToList();
-    }
+
+    // A price that bills on a cycle is one Paddle makes a subscription for.
+    private static bool BuysRecurringPrice(JsonElement transaction) =>
+        ItemsOf(transaction).Any(item => item.ObjectOf("price")?.ObjectOf("billing_cycle") is not null);
+
+    private static IEnumerable<JsonElement> ItemsOf(JsonElement transaction) =>
+        transaction.ValueKind == JsonValueKind.Object
+        && transaction.TryGetProperty("items", out var items)
+        && items.ValueKind == JsonValueKind.Array
+            ? items.EnumerateArray()
+            : [];
 
     /// <summary>
     /// A renewal charge. The payload is a transaction, not a subscription, and the two shapes
