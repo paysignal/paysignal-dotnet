@@ -33,4 +33,20 @@ internal static class Fixtures
 
     /// <summary>A fixture file, parsed.</summary>
     public static JsonNode? Json(string path) => JsonNode.Parse(Text(path));
+
+    /// <summary>
+    /// The API reads a webhook case needs, from the <c>.reads.json</c> beside it: each request, as
+    /// <c>GET /path?query</c>, with the recorded read in the provider's <c>api</c> folder that answers it. None when
+    /// the case has no such file.
+    /// </summary>
+    /// <param name="casePath">The case's path without <c>.json</c>, such as <c>paddle/webhook/some-case</c>.</param>
+    public static IReadOnlyDictionary<string, string> Reads(string casePath)
+    {
+        var path = Path.Combine(Root, $"{casePath}.reads.json");
+        if (!File.Exists(path))
+            return new Dictionary<string, string>();
+
+        return JsonNode.Parse(File.ReadAllText(path))!.AsObject()
+            .ToDictionary(pair => pair.Key, pair => pair.Value!.GetValue<string>(), StringComparer.Ordinal);
+    }
 }

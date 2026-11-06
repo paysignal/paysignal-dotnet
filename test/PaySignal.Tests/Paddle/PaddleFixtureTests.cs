@@ -8,13 +8,15 @@ namespace PaySignal.Tests.Paddle;
 
 /// <summary>
 /// Real Paddle payloads, recorded in the sandbox and scrubbed: each gives the outcome written beside it. They
-/// record what the reader does today, so a change to what an event raises changes the file beside it too. The
-/// cases and how each was made are in <c>test/fixtures/paddle/README.md</c>.
+/// record what the reader does today, so a change to what an event raises changes the file beside it too. A webhook
+/// that needs an API read gets the recorded reply its <c>.reads.json</c> names, and makes no other call. The cases
+/// and how each was made are in <c>test/fixtures/paddle/README.md</c>.
 /// </summary>
 public class PaddleFixtureTests
 {
     private const string WebhookFolder = "paddle/webhook";
     private const string ReadFolder = "paddle/api";
+    private const string ReadsSuffix = ".reads.json";
 
     public static TheoryData<string> Webhooks => new(Fixtures.Payloads(WebhookFolder));
 
@@ -24,11 +26,20 @@ public class PaddleFixtureTests
     [MemberData(nameof(Webhooks))]
     public async Task a_recorded_webhook_raises_the_signal_written_beside_it(string name)
     {
-        var signal = await PaddleTestHost.SignalFor(Fixtures.Text($"{WebhookFolder}/{name}.json"));
+        // A request the case doesn't name finds no reply, and throws.
+        var reads = Fixtures.Reads($"{WebhookFolder}/{name}");
+        var http = new RoutedPaddleHttp();
+        foreach (var (request, read) in reads)
+            http.On(PathOf(request), HttpStatusCode.OK, Fixtures.Text($"{ReadFolder}/{read}.json"));
 
-        JsonNode actual = signal is null ? JsonValue.Create("ignored") : SignalJson.Of(signal);
+        var outcome = await PaddleTestHost.Provider(http)
+            .ReadWebhookAsync(PaddleTestHost.Signed(Fixtures.Text($"{WebhookFolder}/{name}.json")), PaddleTestHost.Now);
+
+        outcome.IsRejected.Should().BeFalse("the webhook was signed with the configured secret");
+        JsonNode actual = outcome.Signal is null ? JsonValue.Create("ignored") : SignalJson.Of(outcome.Signal);
         SignalJson.Canonical(actual).Should().Be(
             SignalJson.Canonical(Fixtures.Json($"{WebhookFolder}/{name}.signal.json")));
+        http.Requests.Select(sent => $"{sent.Method} {sent.Path}").Should().Equal(reads.Keys);
     }
 
     [Theory]
@@ -59,7 +70,35 @@ public class PaddleFixtureTests
     {
         var payloads = Fixtures.Payloads(folder);
 
-        Fixtures.Files(folder).Should().BeEquivalentTo(
+        Fixtures.Files(folder).Where(file => !file.EndsWith(ReadsSuffix, StringComparison.Ordinal)).Should().BeEquivalentTo(
             payloads.SelectMany(name => new[] { $"{name}.json", $"{name}{outcome}" }));
+    }
+
+    [Fact]
+    public void every_reads_file_is_beside_a_recorded_webhook_and_names_recorded_reads()
+    {
+        var webhooks = Fixtures.Payloads(WebhookFolder);
+        var reads = Fixtures.Payloads(ReadFolder);
+        var cases = Fixtures.Files(WebhookFolder)
+            .Where(file => file.EndsWith(ReadsSuffix, StringComparison.Ordinal))
+            .Select(file => file[..^ReadsSuffix.Length])
+            .ToList();
+
+        cases.Should().BeSubsetOf(webhooks);
+        foreach (var name in cases)
+        {
+            var named = Fixtures.Reads($"{WebhookFolder}/{name}");
+            named.Should().NotBeEmpty($"{name}{ReadsSuffix} names the reads the case needs");
+            named.Keys.Should().AllSatisfy(request => request.Should().StartWith("GET /"));
+            named.Values.Should().BeSubsetOf(reads);
+        }
+    }
+
+    // "GET /transactions/txn_1?include=adjustments" -> "/transactions/txn_1", the path RoutedPaddleHttp routes by.
+    private static string PathOf(string request)
+    {
+        var target = request[(request.IndexOf(' ', StringComparison.Ordinal) + 1)..];
+        var query = target.IndexOf('?', StringComparison.Ordinal);
+        return query < 0 ? target : target[..query];
     }
 }

@@ -155,7 +155,7 @@ call with a 403 `forbidden` even though the key is valid. PaySignal's calls need
 |---|---|
 | `CreateCheckoutAsync` | `transaction.write` |
 | `GetPurchaseAsync` | `transaction.read`, which `transaction.write` includes |
-| The webhook, for an approved refund Paddle doesn't mark `full` | `transaction.read` |
+| The webhook, for an approved refund Paddle doesn't mark `full` | `transaction.read` and `adjustment.read` |
 | `CreatePortalSessionAsync` | `customer_portal_session.write` |
 | `CancelSubscriptionAsync` | `subscription.read` and `subscription.write` |
 | The admin area's Setup page | `notification_setting.read` |
@@ -191,10 +191,11 @@ transaction, in one refund or several, add up to what the buyer paid: the transa
 included. A refund Paddle marks `full` raises it at once. Paddle's dashboard takes an amount for a refund and
 marks it `partial` even when the amount is the whole transaction, and the webhook carries neither the
 transaction's total nor its other refunds, so for an approved refund not marked `full` the webhook reads the
-transaction from Paddle, which needs `transaction.read` (see above). A refund that leaves part of the payment
-raises nothing, and its log line says so. A read Paddle refuses, or doesn't answer in time, fails the delivery:
-the webhook answers 500, Paddle sends the event again, and the delivery log shows it. A transaction Paddle
-doesn't find, as for the demo ids of an event its simulator sends, raises nothing, with that reason.
+transaction from Paddle with its adjustments, which needs `transaction.read` and `adjustment.read` (see
+above). A refund that leaves part of the payment raises nothing, and its log line says so. A read Paddle
+refuses, or doesn't answer in time, fails the delivery: the webhook answers 500, Paddle sends the event again,
+and the delivery log shows it. A transaction Paddle doesn't find, as for the demo ids of an event its
+simulator sends, raises nothing, with that reason.
 
 The copy button next to the destination's secret key is `WebhookSecret`.
 

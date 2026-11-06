@@ -34,8 +34,8 @@ public sealed class PaddleProvider : IPaymentProvider
 
     /// <inheritdoc />
     /// <remarks>
-    /// An approved refund Paddle doesn't mark <c>full</c> reads its transaction (<c>transaction.read</c>), to see
-    /// whether the refunds on it add up to what was paid. A read Paddle refuses, or doesn't answer, throws, so the
+    /// An approved refund Paddle doesn't mark <c>full</c> reads its transaction with its adjustments
+    /// (<c>transaction.read</c> and <c>adjustment.read</c>), to see whether the refunds on it add up to what was paid. A read Paddle refuses, or doesn't answer, throws, so the
     /// delivery fails and Paddle sends it again.
     /// </remarks>
     /// <exception cref="PaySignalException">Paddle refused the read of a refunded transaction, or its reply can't be used.</exception>
@@ -220,7 +220,8 @@ public sealed class PaddleProvider : IPaymentProvider
             .FindAsync(
                 $"/transactions/{Uri.EscapeDataString(refund.TransactionId)}?include=adjustments",
                 operation,
-                "transaction.read",
+                // An included entity needs its own read permission.
+                "transaction.read and adjustment.read",
                 cancellationToken)
             .ConfigureAwait(false);
 

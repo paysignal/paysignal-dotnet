@@ -493,7 +493,7 @@ public class PaddleWebhookTests
         var read = () => PaddleTestHost.Provider(http)
             .ReadWebhookAsync(PaddleTestHost.Signed(Adjustment("refund", "partial", "approved")), PaddleTestHost.Now);
 
-        (await read.Should().ThrowAsync<PaySignalException>()).Which.Message.Should().Contain("(transaction.read)");
+        (await read.Should().ThrowAsync<PaySignalException>()).Which.Message.Should().Contain("(transaction.read and adjustment.read)");
     }
 
     [Fact]
