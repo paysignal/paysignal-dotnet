@@ -178,7 +178,7 @@ to exactly:
 | `transaction.completed` | `Purchased` or `Renewed` | Every checkout and every recurring charge |
 | `subscription.updated` | `RenewalChanged` | A scheduled cancel or pause, its removal, and a pause or a failed payment — this is where switching renewal off actually shows up, potentially a year before `subscription.canceled` |
 | `subscription.canceled` | `Ended` | The subscription terminating at the end of its term (or immediately, if cancelled that way) |
-| `adjustment.created` | `ChargedBack`, `ChargebackReversed`, or `Refunded` | Chargebacks and their reversals, which arrive already approved; also a refund that a sandbox account completes instantly, with no separate approval step |
+| `adjustment.created` | `ChargedBack`, `ChargebackReversed`, or `Refunded`, once the approved refunds on the transaction add up to what was paid | Chargebacks and their reversals, which arrive already approved; also a refund that a sandbox account completes instantly, with no separate approval step |
 | `adjustment.updated` | `Refunded`, once the approved refunds on the transaction add up to what was paid | A refund becoming approved, when that is a separate step from its creation |
 
 Subscribe to both `adjustment.created` and `adjustment.updated` even though a refund usually needs only one
@@ -193,9 +193,9 @@ marks it `partial` even when the amount is the whole transaction, and the webhoo
 transaction's total nor its other refunds, so for an approved refund not marked `full` the webhook reads the
 transaction from Paddle with its adjustments, which needs `transaction.read` and `adjustment.read` (see
 above). A refund that leaves part of the payment raises nothing, and its log line says so. A read Paddle
-refuses, or doesn't answer in time, fails the delivery: the webhook answers 500, Paddle sends the event again,
-and the delivery log shows it. A transaction Paddle doesn't find, as for the demo ids of an event its
-simulator sends, raises nothing, with that reason.
+refuses, doesn't answer in time, or answers with no grand total fails the delivery: the webhook answers 500,
+Paddle sends the event again, and the delivery log shows the attempt under its event. A transaction Paddle
+doesn't find, as for the demo ids of an event its simulator sends, raises nothing, with that reason.
 
 The copy button next to the destination's secret key is `WebhookSecret`.
 
@@ -443,7 +443,7 @@ from the log alone. It logs ids and codes: never the body, a signature, an email
 | Information | `paddle Purchased evt_… txn=… sub=…: MyHandler applied.` | A handler ran without throwing. One line per handler. |
 | Information | `paddle Purchased evt_… txn=… sub=…: no handler is registered for it.` | A signal was raised and the app registered nothing for it. |
 | Error | `paddle Purchased evt_… txn=… sub=…: MyHandler failed.`, with the exception | A handler threw, a timeout of its own included. The handlers after it still run. The webhook answers 500 and Paddle redelivers. |
-| Error | `paddle webhook evt_… failed: HttpRequestException was thrown while the delivery was read or dispatched, so the provider will deliver it again.`, with the exception | Reading the event or an app's own dispatcher threw, as when Paddle refuses the read of a refunded transaction (`PaySignalException`, whose message names the permission on a 403). The delivery is logged as `handler-failed`, and the exception goes on to the host, which answers 500. With no event read yet, there is no `evt_…`. |
+| Error | `paddle webhook evt_… failed: HttpRequestException was thrown while the delivery was read or dispatched, so the provider will deliver it again.`, with the exception | Reading the event or an app's own dispatcher threw, or a read the event needed failed, as when Paddle refuses the read of a refunded transaction (`PaySignalException`, whose message names the permission on a 403). The delivery is logged as `handler-failed`, and the exception goes on to the host, which answers 500. With no event read yet, there is no `evt_…`. |
 | Warning | `paddle webhook evt_… failed: The request was cancelled before the delivery finished, so the provider will deliver it again.`, with the exception | The request was cancelled while the handlers ran, as when the provider hangs up. The handlers after it don't run. The delivery is logged as `handler-failed`. |
 | Warning | `Rejected paddle webhook (Mismatch): …` | Verification failed. The reason is `SecretNotConfigured`, `NoSignature`, `Malformed`, `Stale` or `Mismatch`. |
 | Warning | `Webhook addressed to stripe, which is not a registered provider.` | The route named a provider that is not registered. |
@@ -455,7 +455,10 @@ from the log alone. It logs ids and codes: never the body, a signature, an email
 
 `evt_…` is Paddle's event id, the one in its notification log, so a line here matches a delivery there. A
 provider that verifies an event but has nothing to raise returns `WebhookOutcome.Ignored(reason)`, and the
-reason is what the first line prints.
+reason is what the first line prints. One whose read fails once it knows the event, such as a call to its own
+API, returns `WebhookOutcome.Failed(exception)` named with `WithEvent`: the delivery is logged as failed under
+that event, and the exception goes on to the host. An exception the provider throws instead is logged with no
+event.
 
 The calls the app makes to the provider are not logged: a refusal throws `PaySignalException`, and the app
 decides where that goes. Its message names the host called (`sandbox-api.paddle.com` or `api.paddle.com`),
