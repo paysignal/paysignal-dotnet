@@ -31,6 +31,8 @@ fixtures/
   delivered), or `null` for a transaction that did not come from one of the app's checkouts.
 - A case name starting with `simulated-` was sent by the provider's webhook simulator, for an event its sandbox
   can't make. The provider's README says how each was made.
+- A case name starting with `edited-` is a recorded payload with one field changed by hand, for a state the
+  sandbox run didn't reach. The provider's README names the payload it came from and the field.
 
 ## Scrubbing
 

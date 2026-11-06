@@ -157,6 +157,9 @@ public class PaddleWebhookTests
 
     // ── Subscriptions ─────────────────────────────────────────────────────────
 
+    private static string SubscriptionUpdatedWithNothingScheduled(string status) =>
+        $$$"""{"event_type":"subscription.updated","data":{"id":"sub_1","status":"{{{status}}}","scheduled_change":null}}""";
+
     [Fact]
     public async Task a_scheduled_cancellation_raises_renewal_changed_to_not_renewing()
     {
@@ -183,14 +186,67 @@ public class PaddleWebhookTests
         changed.WillRenew.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task a_scheduled_change_that_is_not_a_cancellation_leaves_the_subscription_renewing()
+    [Theory]
+    [InlineData("active")]
+    [InlineData("trialing")]
+    public async Task an_active_or_trialing_subscription_with_nothing_scheduled_renews(string status)
     {
-        var body = """{"event_type":"subscription.updated","data":{"id":"sub_1","scheduled_change":{"action":"pause"}}}""";
+        var body = SubscriptionUpdatedWithNothingScheduled(status);
 
         var changed = (await PaddleTestHost.SignalFor(body)).Should().BeOfType<RenewalChanged>().Subject;
 
         changed.WillRenew.Should().BeTrue();
+    }
+
+    // Paddle's update for a subscription cancelled at once carries no scheduled change, and arrives at the
+    // same instant as subscription.canceled: it must not say "renews" just after Ended.
+    [Theory]
+    [InlineData("canceled")]
+    [InlineData("paused")]
+    [InlineData("past_due")]
+    public async Task a_cancelled_paused_or_past_due_subscription_does_not_renew(string status)
+    {
+        var body = SubscriptionUpdatedWithNothingScheduled(status);
+
+        var changed = (await PaddleTestHost.SignalFor(body)).Should().BeOfType<RenewalChanged>().Subject;
+
+        changed.WillRenew.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task a_scheduled_pause_raises_renewal_changed_to_not_renewing()
+    {
+        var body = """
+            {"event_type":"subscription.updated","data":{"id":"sub_1","status":"active",
+             "scheduled_change":{"action":"pause","effective_at":"2027-01-01T00:00:00Z"}}}
+            """;
+
+        var changed = (await PaddleTestHost.SignalFor(body)).Should().BeOfType<RenewalChanged>().Subject;
+
+        changed.WillRenew.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task a_paused_subscription_with_a_resume_scheduled_does_not_renew_until_it_is_active()
+    {
+        var body = """
+            {"event_type":"subscription.updated","data":{"id":"sub_1","status":"paused",
+             "scheduled_change":{"action":"resume","effective_at":"2027-01-01T00:00:00Z"}}}
+            """;
+
+        var changed = (await PaddleTestHost.SignalFor(body)).Should().BeOfType<RenewalChanged>().Subject;
+
+        changed.WillRenew.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task a_subscription_update_naming_no_status_does_not_renew()
+    {
+        var body = """{"event_type":"subscription.updated","data":{"id":"sub_1","scheduled_change":null}}""";
+
+        var changed = (await PaddleTestHost.SignalFor(body)).Should().BeOfType<RenewalChanged>().Subject;
+
+        changed.WillRenew.Should().BeFalse();
     }
 
     [Fact]

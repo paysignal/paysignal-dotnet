@@ -99,8 +99,10 @@ public sealed class PaddleProvider : IPaymentProvider
             ["custom_data"] = CustomDataOf(request, _options.CheckoutSigningKey),
         };
 
-        if (CheckoutOf(request) is { } checkout)
-            body["checkout"] = checkout;
+        // No ReturnUrl: Paddle accepts checkout.settings.success_url on a transaction and drops it. The
+        // checkout page sends the buyer back itself, to the return-url it was deployed with.
+        if (!string.IsNullOrWhiteSpace(_options.CheckoutUrl))
+            body["checkout"] = new JsonObject { ["url"] = _options.CheckoutUrl };
 
         var data = await _api
             .SendAsync(HttpMethod.Post, "/transactions", body, "create a transaction", "transaction.write", cancellationToken)
@@ -160,7 +162,10 @@ public sealed class PaddleProvider : IPaymentProvider
             .ConfigureAwait(false);
 
         PaddleEvents.TryReadPurchase(data, _options.CheckoutSigningKey, eventId: null, occurredAt: null, out var purchase, out _);
-        return new PurchaseLookup(data.TextOf("status") == "completed", purchase);
+
+        // Paddle has taken payment once a transaction is paid. It moves on to completed about a second
+        // later, and the buyer can be back on the app's return page within that second.
+        return new PurchaseLookup(data.TextOf("status") is "paid" or "completed", purchase);
     }
 
     /// <inheritdoc />
@@ -215,19 +220,6 @@ public sealed class PaddleProvider : IPaymentProvider
         customData[PaddleEvents.SignatureKey] =
             CheckoutSignature.Sign(signingKey, request.PriceId, request.Subject, request.Plan, appData);
         return customData;
-    }
-
-    private JsonObject? CheckoutOf(CheckoutRequest request)
-    {
-        var checkout = new JsonObject();
-
-        if (!string.IsNullOrWhiteSpace(_options.CheckoutUrl))
-            checkout["url"] = _options.CheckoutUrl;
-
-        if (request.ReturnUrl is not null)
-            checkout["settings"] = new JsonObject { ["success_url"] = request.ReturnUrl.OriginalString };
-
-        return checkout.Count == 0 ? null : checkout;
     }
 
     private static WebhookOutcome Reject(SignatureCheck check, TimeSpan tolerance) => check switch

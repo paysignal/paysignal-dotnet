@@ -1,0 +1,93 @@
+{
+    "data": {
+        "id": "sub_01m6pwn4gza4r30f330zsfe54z",
+        "items": [
+            {
+                "price": {
+                    "id": "pri_01kr57me40frzayt8y3dt295t9",
+                    "name": "One production system, billed annually",
+                    "type": "standard",
+                    "status": "active",
+                    "quantity": {
+                        "maximum": 999999,
+                        "minimum": 1
+                    },
+                    "tax_mode": "location",
+                    "created_at": "2026-05-09T02:04:02.560278Z",
+                    "product_id": "pro_01kr57jfmcbvmqsqr15b9vkbt4",
+                    "unit_price": {
+                        "amount": "99900",
+                        "currency_code": "USD"
+                    },
+                    "updated_at": "2026-09-08T12:34:18.272818Z",
+                    "custom_data": null,
+                    "description": "One production system, billed annually",
+                    "import_meta": null,
+                    "trial_period": null,
+                    "billing_cycle": {
+                        "interval": "year",
+                        "frequency": 1
+                    },
+                    "unit_price_overrides": []
+                },
+                "status": "active",
+                "product": {
+                    "id": "pro_01kr57jfmcbvmqsqr15b9vkbt4",
+                    "name": "Lpdf Enterprise License",
+                    "type": "standard",
+                    "status": "active",
+                    "image_url": null,
+                    "created_at": "2026-05-09T02:02:58.571Z",
+                    "updated_at": "2026-09-08T11:56:18.949Z",
+                    "custom_data": null,
+                    "description": null,
+                    "tax_category": "standard"
+                },
+                "quantity": 1,
+                "recurring": true,
+                "created_at": "2026-11-06T01:16:01.859Z",
+                "updated_at": "2026-11-06T01:16:01.859Z",
+                "trial_dates": null,
+                "next_billed_at": null,
+                "previously_billed_at": "2026-11-06T01:16:01.859Z"
+            }
+        ],
+        "status": "past_due",
+        "discount": null,
+        "paused_at": "2026-11-06T01:16:12.659Z",
+        "address_id": "add_01scrub1995daf189f1c72aa86",
+        "created_at": "2026-11-05T22:18:16.479Z",
+        "started_at": "2026-11-05T22:18:15.529756Z",
+        "updated_at": "2026-11-06T01:16:12.669Z",
+        "business_id": null,
+        "canceled_at": null,
+        "custom_data": {
+            "plan": "professional",
+            "subject": "scrub-subject-fb34546a03fa",
+            "account_id": "00000000-0000-4000-8000-08cb0371d9c6",
+            "product_id": "lpdf",
+            "context_name": "test november"
+        },
+        "customer_id": "ctm_01scrub6ff868517abeef4939c",
+        "import_meta": null,
+        "billing_cycle": {
+            "interval": "year",
+            "frequency": 1
+        },
+        "currency_code": "USD",
+        "next_billed_at": null,
+        "billing_details": null,
+        "collection_mode": "automatic",
+        "first_billed_at": "2026-11-05T22:18:15.529756Z",
+        "scheduled_change": null,
+        "consent_requirements": [],
+        "current_billing_period": {
+            "ends_at": "2027-11-05T22:58:46.721Z",
+            "starts_at": "2026-11-05T22:58:46.721Z"
+        }
+    },
+    "event_id": "evt_01m6q6tyjmmfa4g7094rzk2dwg",
+    "event_type": "subscription.updated",
+    "occurred_at": "2026-11-06T01:16:12.756188Z",
+    "notification_id": "ntf_01m6q6tyy1c21xd0ryfgezjthd"
+}

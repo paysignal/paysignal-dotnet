@@ -115,16 +115,19 @@ public class PaddleProviderCallsTests
         session.CheckoutUrl.Should().BeNull();
     }
 
+    // Paddle accepts checkout.settings.success_url on a transaction and drops it; the checkout page sends the
+    // buyer back itself.
     [Fact]
-    public async Task checkout_sends_the_return_url_as_the_success_url_exactly_as_given()
+    public async Task checkout_sends_no_return_url_because_paddle_drops_it()
     {
         var http = OkTransaction();
-        var returnUrl = new Uri("https://my.codesense.dev/lpdf/activate");
+        var returnUrl = new Uri("https://app.example.com/activate");
 
-        await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout(returnUrl: returnUrl));
+        await PaddleTestHost.Provider(http, o => o.CheckoutUrl = "https://checkout.example.com")
+            .CreateCheckoutAsync(Checkout(returnUrl: returnUrl));
 
-        BodyOf(http.Only).GetProperty("checkout").GetProperty("settings").GetProperty("success_url")
-            .GetString().Should().Be("https://my.codesense.dev/lpdf/activate");
+        var checkout = BodyOf(http.Only).GetProperty("checkout");
+        checkout.EnumerateObject().Select(property => property.Name).Should().Equal("url");
     }
 
     [Fact]
@@ -140,11 +143,12 @@ public class PaddleProviderCallsTests
     }
 
     [Fact]
-    public async Task checkout_sends_no_checkout_object_when_there_is_neither_a_host_nor_a_return_url()
+    public async Task checkout_sends_no_checkout_object_when_no_checkout_host_is_configured()
     {
         var http = OkTransaction();
 
-        await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout());
+        await PaddleTestHost.Provider(http)
+            .CreateCheckoutAsync(Checkout(returnUrl: new Uri("https://app.example.com/activate")));
 
         BodyOf(http.Only).TryGetProperty("checkout", out _).Should().BeFalse();
     }
@@ -413,11 +417,31 @@ public class PaddleProviderCallsTests
         lookup.Purchase.Should().BeNull();
     }
 
-    [Fact]
-    public async Task a_transaction_still_being_paid_is_reported_as_not_completed_but_still_says_whose_it_is()
+    // Paid is when Paddle has taken payment, a second or so before completed: the buyer is back on the return
+    // page in between.
+    [Theory]
+    [InlineData("paid")]
+    [InlineData("completed")]
+    public async Task a_transaction_paddle_has_taken_payment_for_is_reported_as_completed(string status)
+    {
+        var http = Replying(HttpStatusCode.OK, OurTransaction(status));
+
+        var lookup = await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1");
+
+        lookup.IsCompleted.Should().BeTrue();
+        lookup.Purchase.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("draft")]
+    [InlineData("ready")]
+    [InlineData("billed")]
+    [InlineData("past_due")]
+    [InlineData("canceled")]
+    public async Task a_transaction_not_yet_paid_is_reported_as_not_completed_but_still_says_whose_it_is(string status)
     {
         // So the app can check it belongs to the caller before saying anything about it.
-        var http = Replying(HttpStatusCode.OK, OurTransaction("ready"));
+        var http = Replying(HttpStatusCode.OK, OurTransaction(status));
 
         var lookup = await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1");
 

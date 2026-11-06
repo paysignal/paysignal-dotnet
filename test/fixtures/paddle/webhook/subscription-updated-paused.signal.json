@@ -1,7 +1,7 @@
 {
     "signal": "RenewalChanged",
     "provider": "paddle",
-    "willRenew": true,
+    "willRenew": false,
     "refs": {
         "transactionId": null,
         "subscriptionId": "sub_01m6pwn4gza4r30f330zsfe54z",

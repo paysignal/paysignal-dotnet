@@ -247,21 +247,29 @@ internal static class PaddleEvents
     }
 
     /// <summary>
-    /// Whether the subscription is still set to renew, from the event's current
+    /// Whether the subscription is still set to renew, from the event's current <c>status</c> and
     /// <c>scheduled_change</c>. Reading the current value rather than a transition makes
     /// redelivery harmless, and lets a cancellation removed on Paddle's side correct itself.
     /// </summary>
+    /// <remarks>
+    /// Only an <c>active</c> or <c>trialing</c> subscription with no cancel or pause scheduled renews.
+    /// A <c>canceled</c> one carries no scheduled change, and Paddle sends its update at the same instant
+    /// as <c>subscription.canceled</c>, in either order. Read from the scheduled change alone, it would
+    /// say "renews" just after <see cref="Ended"/>. A <c>paused</c> or <c>past_due</c> one won't renew
+    /// as things stand either.
+    /// </remarks>
     private static RenewalChanged? ReadSubscriptionUpdated(JsonElement data, string? eventId, DateTimeOffset? occurredAt)
     {
         if (data.TextOf("id") is not { } subscriptionId)
             return null;
 
-        var cancelScheduled = data.ObjectOf("scheduled_change")?.TextOf("action") == "cancel";
+        var renewingStatus = data.TextOf("status") is "active" or "trialing";
+        var stopScheduled = data.ObjectOf("scheduled_change")?.TextOf("action") is "cancel" or "pause";
 
         return new RenewalChanged(
             ProviderName,
             new PaymentRefs(SubscriptionId: subscriptionId, CustomerId: data.TextOf("customer_id")),
-            WillRenew: !cancelScheduled,
+            WillRenew: renewingStatus && !stopScheduled,
             eventId,
             occurredAt);
     }

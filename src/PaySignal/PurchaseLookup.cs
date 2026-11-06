@@ -4,7 +4,10 @@ namespace PaySignal;
 /// A transaction read directly from the provider, for the fallback where the buyer's return
 /// races the webhook.
 /// </summary>
-/// <param name="IsCompleted">Whether the provider has taken payment.</param>
+/// <param name="IsCompleted">
+/// Whether the provider has taken payment. True as soon as it has, which can be a moment before the
+/// provider has finished processing the transaction and sent the webhook that raises <see cref="Purchased"/>.
+/// </param>
 /// <param name="Purchase">
 /// What the transaction says it was bought for, exactly as <see cref="Purchased"/> would have
 /// been raised from the webhook — present whenever the transaction is one of the app's signed
