@@ -19,7 +19,13 @@ public static class PaySignalServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        services.AddOptions<PaySignalOptions>().Bind(configuration.GetSection(PaySignalOptions.SectionName));
+        services
+            .AddOptions<PaySignalOptions>()
+            .Bind(configuration.GetSection(PaySignalOptions.SectionName))
+            .Validate(
+                options => options.MaxWebhookBodyBytes > 0,
+                "PaySignal's MaxWebhookBodyBytes must be above 0: it is the largest webhook body the route reads.")
+            .ValidateOnStart();
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<ProviderResolver>();

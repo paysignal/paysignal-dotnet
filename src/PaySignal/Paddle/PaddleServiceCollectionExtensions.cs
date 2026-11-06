@@ -27,7 +27,10 @@ public static class PaddleServiceCollectionExtensions
 
         builder.Services
             .AddOptions<PaddleOptions>()
-            .Bind(section ?? builder.Configuration.GetSection(PaddleOptions.SectionName));
+            .Bind(section ?? builder.Configuration.GetSection(PaddleOptions.SectionName))
+            .ValidateOnStart();
+        builder.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<PaddleOptions>, PaddleOptionsValidator>());
 
         // Configured when the client is created, not when it is registered, so the settings are
         // read after the app has finished building its configuration.
@@ -39,6 +42,13 @@ public static class PaddleServiceCollectionExtensions
 
                 client.BaseAddress = new Uri(
                     string.IsNullOrWhiteSpace(options.ApiUrl) ? PaddleOptions.DefaultApiUrl : options.ApiUrl);
+
+                // A slow Paddle holds the app's checkout endpoint, and the buyer at the button, this long at most.
+                client.Timeout = PaddleApiClient.RequestTimeout;
+
+                // Pinned, as the webhook payloads are (Setup checks that), so the account's default version
+                // can't change what PaySignal reads.
+                client.DefaultRequestHeaders.Add("Paddle-Version", PaddleApiClient.ApiVersion);
 
                 if (!string.IsNullOrWhiteSpace(options.ApiKey))
                     client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);

@@ -83,6 +83,26 @@ public class AddPaddleTests
     }
 
     [Fact]
+    public void the_http_client_gives_up_on_paddle_after_ten_seconds()
+    {
+        using var host = Build();
+
+        var client = host.GetRequiredService<IHttpClientFactory>().CreateClient(PaddleProvider.HttpClientName);
+
+        client.Timeout.Should().Be(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public void the_http_client_asks_for_version_1_of_paddles_api()
+    {
+        using var host = Build();
+
+        var client = host.GetRequiredService<IHttpClientFactory>().CreateClient(PaddleProvider.HttpClientName);
+
+        client.DefaultRequestHeaders.GetValues("Paddle-Version").Should().Equal("1");
+    }
+
+    [Fact]
     public void a_blank_api_url_falls_back_to_the_live_api()
     {
         using var host = Build(settings: new KeyValuePair<string, string?>("PaySignal:Paddle:ApiUrl", " "));
