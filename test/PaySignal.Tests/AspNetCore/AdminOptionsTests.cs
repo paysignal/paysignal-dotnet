@@ -3,6 +3,8 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using NSubstitute;
 using PaySignal.AspNetCore;
 using PaySignal.Log;
 
@@ -31,21 +33,62 @@ public class AdminOptionsTests
     }
 
     [Theory]
-    [InlineData("127.0.0.1", true)]
-    [InlineData("::1", true)]
-    [InlineData("203.0.113.7", false)]
-    public async Task LocalRequestsOnly_allows_the_loopback_address_only(string address, bool allowed)
+    [InlineData("127.0.0.1")]
+    [InlineData("127.0.0.6")]
+    [InlineData("::1")]
+    public async Task DevelopmentOnly_allows_an_unforwarded_loopback_request_in_Development(string address)
     {
-        var context = new DefaultHttpContext();
-        context.Connection.RemoteIpAddress = IPAddress.Parse(address);
+        var context = RequestTo(Environments.Development, address);
 
-        (await AccessChecks.LocalRequestsOnly(context)).Should().Be(allowed);
+        (await AccessChecks.DevelopmentOnly(context)).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("Forwarded", "for=203.0.113.7")]
+    [InlineData("X-Forwarded-For", "203.0.113.7")]
+    [InlineData("X-Forwarded-Host", "app.example")]
+    [InlineData("X-Forwarded-Proto", "https")]
+    [InlineData("X-Real-IP", "203.0.113.7")]
+    public async Task DevelopmentOnly_refuses_a_loopback_proxy_that_says_it_forwarded(string header, string value)
+    {
+        var context = RequestTo(Environments.Development, "127.0.0.1");
+        context.Request.Headers[header] = value;
+
+        (await AccessChecks.DevelopmentOnly(context)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public async Task DevelopmentOnly_refuses_a_loopback_proxy_with_no_forwarded_header_outside_Development(string environment)
+    {
+        // nginx's default proxy_pass: loopback, and nothing to say it forwarded the request.
+        var context = RequestTo(environment, "127.0.0.1");
+
+        (await AccessChecks.DevelopmentOnly(context)).Should().BeFalse();
     }
 
     [Fact]
-    public async Task LocalRequestsOnly_refuses_a_request_with_no_address()
+    public async Task DevelopmentOnly_refuses_another_address_in_Development()
     {
-        (await AccessChecks.LocalRequestsOnly(new DefaultHttpContext())).Should().BeFalse();
+        (await AccessChecks.DevelopmentOnly(RequestTo(Environments.Development, "203.0.113.7"))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DevelopmentOnly_refuses_a_request_with_no_address()
+    {
+        var context = RequestTo(Environments.Development, null);
+
+        (await AccessChecks.DevelopmentOnly(context)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task DevelopmentOnly_refuses_when_the_app_has_no_environment()
+    {
+        var context = new DefaultHttpContext { RequestServices = new ServiceCollection().BuildServiceProvider() };
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+
+        (await AccessChecks.DevelopmentOnly(context)).Should().BeFalse();
     }
 
     [Theory]
@@ -85,5 +128,20 @@ public class AdminOptionsTests
         using var provider = services.BuildServiceProvider();
 
         provider.GetService<IWebhookLog>().Should().BeNull();
+    }
+
+    private static DefaultHttpContext RequestTo(string environment, string? address)
+    {
+        var host = Substitute.For<IHostEnvironment>();
+        host.EnvironmentName.Returns(environment);
+
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddSingleton(host).BuildServiceProvider(),
+        };
+        if (address is not null)
+            context.Connection.RemoteIpAddress = IPAddress.Parse(address);
+
+        return context;
     }
 }

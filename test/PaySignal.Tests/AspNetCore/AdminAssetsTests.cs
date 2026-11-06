@@ -48,5 +48,6 @@ public class AdminAssetsTests
         html.Should().Contain("version=\"%ADMIN_VERSION_PLAIN%\"");
         html.Should().Contain("token-url=\"%ADMIN_TOKEN_URL%\"");
         html.Should().Contain("token-field=\"%ADMIN_TOKEN_FIELD%\"");
+        html.Should().Contain("app-root=\"%ADMIN_APP_ROOT%\"");
     }
 }

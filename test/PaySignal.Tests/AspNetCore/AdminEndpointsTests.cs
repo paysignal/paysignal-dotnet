@@ -25,7 +25,8 @@ public class AdminEndpointsTests
         Action<AdminOptions>? admin,
         string prefix = "paysignal",
         CapturedLogs? logs = null,
-        Action<PaySignalBuilder>? paySignal = null)
+        Action<PaySignalBuilder>? paySignal = null,
+        string? pathBase = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -38,6 +39,13 @@ public class AdminEndpointsTests
             paySignalBuilder.AddAdmin(admin);
 
         var app = builder.Build();
+        if (pathBase is not null)
+        {
+            // Routing must come after it, or it routes on the full path before the base is taken off.
+            app.UsePathBase(pathBase);
+            app.UseRouting();
+        }
+
         app.Use((context, next) =>
         {
             if (context.Request.Headers.TryGetValue(UserHeader, out var email))
@@ -223,6 +231,50 @@ public class AdminEndpointsTests
 
         // "//admin/" would send every asset request to a host named "admin".
         html.Should().Contain("<base href=\"/admin/\">");
+    }
+
+    [Fact]
+    public async Task under_a_path_base_the_base_is_the_areas_root_below_it()
+    {
+        var client = await ClientAsync(Allowed, pathBase: "/myapp");
+
+        var html = await client.GetStringAsync("/myapp/paysignal/admin/deliveries");
+
+        // The page resolves its API and assets against this, so without the path base it never loads.
+        html.Should().Contain("<base href=\"/myapp/paysignal/admin/\">");
+        html.Should().Contain("app-root=\"/myapp/\"");
+    }
+
+    [Fact]
+    public async Task without_a_path_base_the_app_starts_at_the_root()
+    {
+        var client = await ClientAsync(Allowed);
+
+        var html = await client.GetStringAsync("/paysignal/admin");
+
+        html.Should().Contain("app-root=\"/\"");
+    }
+
+    [Fact]
+    public async Task the_base_follows_each_requests_path_base()
+    {
+        var client = await ClientAsync(Allowed, pathBase: "/myapp");
+
+        var under = await client.GetStringAsync("/myapp/paysignal/admin");
+        var direct = await client.GetStringAsync("/paysignal/admin");
+
+        under.Should().Contain("<base href=\"/myapp/paysignal/admin/\">");
+        direct.Should().Contain("<base href=\"/paysignal/admin/\">");
+    }
+
+    [Fact]
+    public async Task under_a_path_base_the_api_answers_where_the_page_asks()
+    {
+        var client = await ClientAsync(Allowed, pathBase: "/myapp");
+
+        var response = await client.GetAsync("/myapp/paysignal/admin/api/self");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     // ── Assets ───────────────────────────────────────────────────────────────────────────────────────

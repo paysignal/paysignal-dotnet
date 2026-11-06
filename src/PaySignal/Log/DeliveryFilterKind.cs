@@ -6,18 +6,21 @@ public enum DeliveryFilterKind
     /// <summary>Every delivery.</summary>
     All,
 
+    /// <summary>Every delivery from one provider.</summary>
+    Provider,
+
     /// <summary>Deliveries linked to one of the app's records, or to any record of one type.</summary>
     Link,
 
-    /// <summary>Every attempt at one provider event.</summary>
+    /// <summary>Every attempt at one of a provider's events.</summary>
     Event,
 
-    /// <summary>Deliveries naming one transaction.</summary>
+    /// <summary>Deliveries naming one of a provider's transactions.</summary>
     Transaction,
 
-    /// <summary>Deliveries naming one subscription.</summary>
+    /// <summary>Deliveries naming one of a provider's subscriptions.</summary>
     Subscription,
 
-    /// <summary>Deliveries naming one of the provider's customers.</summary>
+    /// <summary>Deliveries naming one of a provider's customers.</summary>
     Customer,
 }

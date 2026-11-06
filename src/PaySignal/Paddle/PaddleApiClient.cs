@@ -21,6 +21,15 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
     // the app logs it.
     internal const int MaxReplyInMessage = 2048;
 
+    /// <summary>
+    /// How many pages of 200 a list reads at most. More than a few pages is not something any of PaySignal's
+    /// reads expects; the cap keeps a Paddle that always says "has more" from looping for ever.
+    /// </summary>
+    internal const int MaxListPages = 10;
+
+    /// <summary>How many entities a list asks Paddle for per page: its maximum.</summary>
+    internal const int ListPageSize = 200;
+
     /// <summary>How long a call waits for Paddle before it gives up.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
@@ -47,9 +56,9 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
     }
 
     /// <summary>
-    /// Every entity of a list endpoint, page by page. Pages by the last id seen rather than following
-    /// Paddle's <c>next</c> link: that link is a full URL, and the key must never be sent anywhere but
-    /// the configured API.
+    /// The entities of a list endpoint, page by page, up to <see cref="MaxListPages"/> pages. Pages by the
+    /// last id seen rather than following Paddle's <c>next</c> link: that link is a full URL, and the key must
+    /// never be sent anywhere but the configured API.
     /// </summary>
     /// <param name="path">The list's path, with no query string.</param>
     /// <param name="operation">What the call is for, in words, for the error message.</param>
@@ -60,15 +69,15 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
     /// caller that wants Paddle's array-filter form (such as <c>event_type</c>) joins the values with
     /// commas itself.
     /// </param>
+    /// <returns>
+    /// The entities read, and whether Paddle still had more when the cap was reached. A caller that draws a
+    /// conclusion from what is missing from the list checks that first.
+    /// </returns>
     /// <exception cref="PaySignalException">Paddle is not configured, refused a call, or sent a reply that is not JSON.</exception>
-    public async Task<IReadOnlyList<JsonElement>> ListAsync(
+    public async Task<PaddleList> ListAsync(
         string path, string operation, string permission, CancellationToken cancellationToken,
         IReadOnlyDictionary<string, string>? query = null)
     {
-        // A list of more than a few pages is not something any of PaySignal's reads expects; the cap
-        // keeps a Paddle that always says "has more" from looping for ever.
-        const int maxPages = 10;
-
         var extraQuery = query is null
             ? string.Empty
             : string.Concat(query.Select(pair => $"&{pair.Key}={Uri.EscapeDataString(pair.Value)}"));
@@ -76,11 +85,11 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
         var entities = new List<JsonElement>();
         string? after = null;
 
-        for (var page = 0; page < maxPages; page++)
+        for (var page = 0; page < MaxListPages; page++)
         {
             var pageQuery = after is null
-                ? $"?per_page=200{extraQuery}"
-                : $"?per_page=200&after={Uri.EscapeDataString(after)}{extraQuery}";
+                ? $"?per_page={ListPageSize}{extraQuery}"
+                : $"?per_page={ListPageSize}&after={Uri.EscapeDataString(after)}{extraQuery}";
             var root = await SendForRootAsync(HttpMethod.Get, path + pageQuery, body: null, operation, permission, cancellationToken)
                 .ConfigureAwait(false);
 
@@ -96,13 +105,16 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
             var hasMore = root.ObjectOf("meta")?.ObjectOf("pagination") is { } pagination
                 && pagination.TryGetProperty("has_more", out var more)
                 && more.ValueKind == JsonValueKind.True;
-            after = entities.Count > 0 ? entities[^1].TextOf("id") : null;
+            if (!hasMore)
+                return new PaddleList(entities, Truncated: false);
 
-            if (!hasMore || after is null)
-                break;
+            // An event's id is its event_id; every other entity's is its id.
+            after = entities.Count > 0 ? entities[^1].TextOf("id") ?? entities[^1].TextOf("event_id") : null;
+            if (after is null)
+                return new PaddleList(entities, Truncated: true);   // More, with nothing to ask for it by.
         }
 
-        return entities;
+        return new PaddleList(entities, Truncated: true);
     }
 
     /// <summary>The whole reply, parsed and detached from its document.</summary>

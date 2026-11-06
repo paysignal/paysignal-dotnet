@@ -156,6 +156,77 @@ public class PaddleTestEventSenderTests
     }
 
     [Fact]
+    public async Task paddle_unreachable_before_anything_is_sent_is_a_result_not_an_exception()
+    {
+        var http = new RoutedPaddleHttp()
+            .Fail("/notification-settings", new HttpRequestException("Connection refused"));
+        var sender = Sender(http);
+
+        var result = await sender.SendAsync(Context, "transaction.completed");
+
+        result.Ok.Should().BeFalse();
+        result.Detail.Should().StartWith("Could not reach Paddle");
+    }
+
+    [Fact]
+    public async Task paddle_unreachable_while_running_it_says_it_may_have_been_sent()
+    {
+        var http = new RoutedPaddleHttp()
+            .On("/notification-settings", HttpStatusCode.OK, ListPage(Destination()))
+            .On("/simulations", HttpStatusCode.Created, Single(new JsonObject { ["id"] = "ntfsim_1" }))
+            .Fail("/simulations/ntfsim_1/runs", new HttpRequestException("Connection reset"));
+        var sender = Sender(http);
+
+        var result = await sender.SendAsync(Context, "transaction.completed");
+
+        result.Ok.Should().BeFalse();
+        result.Detail.Should().Contain("Could not reach Paddle").And.Contain("check Deliveries before sending another");
+    }
+
+    public static TheoryData<Exception> PollingFailures => new()
+    {
+        new HttpRequestException("Connection reset"),
+        new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout."),
+    };
+
+    [Theory]
+    [MemberData(nameof(PollingFailures))]
+    public async Task a_network_failure_while_polling_is_a_result_saying_it_was_sent(Exception failure)
+    {
+        var http = new RoutedPaddleHttp()
+            .On("/notification-settings", HttpStatusCode.OK, ListPage(Destination()))
+            .On("/simulations", HttpStatusCode.Created, Single(new JsonObject { ["id"] = "ntfsim_1" }))
+            .On("/simulations/ntfsim_1/runs", HttpStatusCode.Created, Single(new JsonObject { ["id"] = "ntfsimrun_1" }))
+            .On("/simulations/ntfsim_1/runs/ntfsimrun_1/events", HttpStatusCode.OK, ListPage(RunEvent("pending")))
+            .Fail("/simulations/ntfsim_1/runs/ntfsimrun_1/events", failure);
+        var sender = Sender(http);
+
+        var result = await sender.SendAsync(Context, "transaction.completed");
+
+        // Paddle ran it already: it was sent, and a retry would send a second one.
+        result.Ok.Should().BeTrue();
+        result.DeliveryStatus.Should().Be("unknown");
+        result.Detail.Should().StartWith("Sent, but its result could not be read").And.Contain("rather than sending another");
+    }
+
+    [Fact]
+    public async Task the_requests_own_cancellation_is_not_a_result()
+    {
+        using var cancel = new CancellationTokenSource();
+        var http = new RoutedPaddleHttp()
+            .On("/notification-settings", HttpStatusCode.OK, ListPage(Destination()))
+            .On("/simulations", HttpStatusCode.Created, Single(new JsonObject { ["id"] = "ntfsim_1" }))
+            .On("/simulations/ntfsim_1/runs", HttpStatusCode.Created, Single(new JsonObject { ["id"] = "ntfsimrun_1" }))
+            .Fail("/simulations/ntfsim_1/runs/ntfsimrun_1/events", new TaskCanceledException());
+        var sender = Sender(http);
+        cancel.Cancel();
+
+        var act = () => sender.SendAsync(Context, "transaction.completed", cancel.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
     public async Task no_secret_or_key_ever_appears_in_the_test_event_name()
     {
         var http = new RoutedPaddleHttp()

@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using PaySignal.AspNetCore;
 using PaySignal.Log;
+using PaySignal.Tests.TestSupport;
 
 namespace PaySignal.Tests.AspNetCore;
 
@@ -19,16 +20,18 @@ public class AdminDeliveriesTests
     private static readonly DateTimeOffset Now = new(2026, 9, 28, 12, 0, 0, TimeSpan.Zero);
 
     private static async Task<(HttpClient Client, IWebhookLog Log)> HostAsync(
-        Action<AdminOptions>? admin = null, Action<IServiceCollection>? services = null)
+        Action<AdminOptions>? admin = null, Action<IServiceCollection>? services = null, params string[] providers)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         services?.Invoke(builder.Services);
-        builder.Services.AddPaySignal(builder.Configuration).AddAdmin(options =>
-        {
-            options.AllowAccess(_ => ValueTask.FromResult(true)).UseInMemoryLog();
-            admin?.Invoke(options);
-        });
+        builder.Services.AddPaySignal(builder.Configuration)
+            .WithProviders([.. (providers.Length == 0 ? ["paddle"] : providers).Select(name => new FakePaymentProvider(name))])
+            .AddAdmin(options =>
+            {
+                options.AllowAccess(_ => ValueTask.FromResult(true)).UseInMemoryLog();
+                admin?.Invoke(options);
+            });
 
         var app = builder.Build();
         app.MapPaySignal();
@@ -118,6 +121,42 @@ public class AdminDeliveriesTests
         IdsOf(await JsonOf(await client.GetAsync($"{Url}?{query}"))).Should().Equal("match");
     }
 
+    [Theory]
+    [InlineData("provider=paddle&event=evt_1", "match")]
+    [InlineData("provider=Paddle&event=evt_1", "match")]
+    [InlineData("provider=stripe&event=evt_1", "stripe")]
+    [InlineData("event=evt_1", "match")]
+    public async Task an_id_is_read_under_its_provider_or_the_default_one(string query, string expected)
+    {
+        var (client, log) = await HostAsync(providers: ["paddle", "stripe"], services: services =>
+            services.Configure<PaySignalOptions>(options => options.Provider = "paddle"));
+        await log.WriteAsync(Entry("match", 0) with { EventId = "evt_1" });
+        await log.WriteAsync(Entry("stripe", 1) with { EventId = "evt_1", Provider = "stripe" });
+
+        IdsOf(await JsonOf(await client.GetAsync($"{Url}?{query}"))).Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task a_provider_alone_lists_its_deliveries_only()
+    {
+        var (client, log) = await HostAsync();
+        await log.WriteAsync(Entry("paddle", 0));
+        await log.WriteAsync(Entry("junk", 1) with { Provider = "anything", Outcome = DeliveryOutcome.UnknownProvider });
+
+        IdsOf(await JsonOf(await client.GetAsync($"{Url}?provider=paddle"))).Should().Equal("paddle");
+    }
+
+    [Fact]
+    public async Task an_id_with_no_provider_named_and_several_to_choose_from_is_refused()
+    {
+        var (client, _) = await HostAsync(providers: ["paddle", "stripe"]);
+
+        var response = await client.GetAsync($"{Url}?event=evt_1");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await JsonOf(response)).GetProperty("status").GetString().Should().Be("bad_filter");
+    }
+
     [Fact]
     public async Task a_blank_filter_is_no_filter()
     {
@@ -130,6 +169,7 @@ public class AdminDeliveriesTests
     [Theory]
     [InlineData("subscription=sub_1&transaction=txn_1")]
     [InlineData("linkType=license&event=evt_1")]
+    [InlineData("linkType=license&provider=paddle")]
     [InlineData("linkId=L-1")]
     [InlineData("linkType=License")]
     [InlineData("event=evt%0A1")]

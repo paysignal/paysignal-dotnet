@@ -12,13 +12,22 @@ namespace PaySignal.Paddle;
 internal static class PaddleDestinationMatch
 {
     /// <summary>
-    /// Whether the destination's URL ends in the webhook path. Only the path: behind a CDN or gateway the
-    /// app may see a different host from the one Paddle calls. A trailing slash and letter case are
-    /// ignored, as ASP.NET's routing ignores them.
+    /// Whether the destination's URL path ends in the webhook path, on a segment boundary. Only the path:
+    /// behind a CDN or gateway the app may see a different host from the one Paddle calls, and a gateway
+    /// may strip a prefix the app never sees, such as an API Gateway stage (<c>/prod/paysignal/webhook/paddle</c>
+    /// reaching the app as <c>/paysignal/webhook/paddle</c>). A trailing slash and letter case are ignored,
+    /// as ASP.NET's routing ignores them.
     /// </summary>
-    public static bool PointsAt(JsonElement destination, string webhookPath) =>
-        Uri.TryCreate(destination.TextOf("destination"), UriKind.Absolute, out var uri)
-        && string.Equals(uri.AbsolutePath.TrimEnd('/'), webhookPath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+    public static bool PointsAt(JsonElement destination, string webhookPath)
+    {
+        if (!Uri.TryCreate(destination.TextOf("destination"), UriKind.Absolute, out var uri))
+            return false;
+
+        // The leading slash keeps it to a segment boundary: /x-paysignal/webhook/paddle does not end in
+        // /paysignal/webhook/paddle.
+        var ending = "/" + webhookPath.Trim('/');
+        return uri.AbsolutePath.TrimEnd('/').EndsWith(ending, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Compared in constant time, so the answer's timing says nothing about how much of the secret

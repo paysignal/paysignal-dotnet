@@ -87,6 +87,9 @@ public class AdminPulseTests
         today.GetProperty("byOutcome").GetProperty("accepted").GetInt32().Should().Be(1);
         today.GetProperty("bySignal").GetProperty("Purchased").GetInt32().Should().Be(1);
         body.GetProperty("lastDeliveryAt").ValueKind.Should().NotBe(JsonValueKind.Null);
-        body.GetProperty("lag").GetProperty("count").GetInt32().Should().Be(1);
+        var lag = body.GetProperty("lag");
+        lag.GetProperty("count").GetInt32().Should().Be(1);
+        lag.GetProperty("medianSeconds").GetDouble().Should().BeApproximately(2, 0.001);
+        lag.GetProperty("p95Seconds").GetDouble().Should().BeApproximately(2, 0.001);
     }
 }

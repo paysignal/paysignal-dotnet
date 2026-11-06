@@ -31,7 +31,10 @@ public class AdminTestEventsTests
         app.MapPaySignal("paysignal");
         await app.StartAsync();
 
-        return (app.GetTestClient(), sender);
+        // As the admin page sends it on every call that changes something.
+        var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add(AdminEndpoints.AdminHeader, "1");
+        return (client, sender);
     }
 
     private static async Task<JsonElement> JsonOf(HttpResponseMessage response)
@@ -105,6 +108,47 @@ public class AdminTestEventsTests
         var response = await client.PostAsJsonAsync(ListUrl, new { provider = "fake" });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData("text/plain")]
+    [InlineData("application/x-www-form-urlencoded")]
+    [InlineData("multipart/form-data; boundary=x")]
+    public async Task anything_but_json_is_a_415_and_sends_nothing(string contentType)
+    {
+        var (client, sender) = await HostAsync();
+        using var content = new StringContent("""{"provider":"fake","eventType":"fake.happened"}""");
+        content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(contentType);
+
+        var response = await client.PostAsync(ListUrl, content);
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnsupportedMediaType);
+        (await JsonOf(response)).GetProperty("status").GetString().Should().Be("json_required");
+        sender.Seen.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task a_post_without_the_admin_header_is_refused_and_sends_nothing()
+    {
+        // A cross-site page can post JSON with credentials only by first getting the app's CORS
+        // permission for the header, which it never has.
+        var (client, sender) = await HostAsync();
+        client.DefaultRequestHeaders.Remove(AdminEndpoints.AdminHeader);
+
+        var response = await client.PostAsJsonAsync(ListUrl, new { provider = "fake", eventType = "fake.happened" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await JsonOf(response)).GetProperty("status").GetString().Should().Be("admin_header_required");
+        sender.Seen.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task reading_the_list_needs_no_admin_header()
+    {
+        var (client, _) = await HostAsync();
+        client.DefaultRequestHeaders.Remove(AdminEndpoints.AdminHeader);
+
+        (await client.GetAsync(ListUrl)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

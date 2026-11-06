@@ -12,14 +12,23 @@ namespace PaySignal.DynamoDb;
 /// The delivery log in one DynamoDB table: string partition key <c>pk</c>, string sort key <c>sk</c>, time to
 /// live on <c>expiresAt</c>. Each entry is written whole under every key a filter reads it by, so any page is
 /// one query with no second read — <c>all#{yyyy-MM}</c> (every delivery, by month of arrival),
-/// <c>event#{id}</c>, <c>transaction#{id}</c>, <c>subscription#{id}</c>, <c>customer#{id}</c>,
+/// <c>provider#{provider}#{yyyy-MM}</c> (one provider's, by month), <c>event#{provider}#{id}</c>,
+/// <c>transaction#{provider}#{id}</c>, <c>subscription#{provider}#{id}</c>, <c>customer#{provider}#{id}</c>,
 /// <c>link#{type}</c> and <c>link#{type}#{id}</c>. The sort key is the arrival time then the entry's id, so
 /// every partition reads newest first, and it is the cursor too.
 /// </summary>
 /// <remarks>
-/// Every delivery goes under a month rather than one key, so no single key takes every write, and not under a
-/// day: a quiet log, a few deliveries a week, would have a page walk dozens of empty days. A month keeps a
-/// page to a query or two.
+/// <para>
+/// The provider is in every key that holds a provider's own ids, and has a month key of its own, so one
+/// provider's volume never crowds another's out of a window read such as Reconciliation's. A link names the
+/// app's own record, whichever provider paid for it, so its keys name none.
+/// </para>
+/// <para>
+/// Deliveries go under a month rather than under one key for ever, so a key's partition stays bounded, and
+/// not under a day: a quiet log, a few deliveries a week, would have a page walk dozens of empty days. A
+/// month keeps a page to a query or two. The current month's key still takes every write, which webhook
+/// volumes never come near DynamoDB's limit for.
+/// </para>
 /// </remarks>
 internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
 {
@@ -48,7 +57,7 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
     /// <param name="tableName">The table's full name.</param>
     /// <param name="options">Retention and whether the table may be created.</param>
     /// <param name="time">The clock a listing counts the retention back from.</param>
-    /// <param name="logger">For the table's creation.</param>
+    /// <param name="logger">For the table's creation, and an item no entry could be read from.</param>
     public DynamoWebhookLog(
         Func<IAmazonDynamoDB> client, string tableName, DynamoLogOptions options, TimeProvider time, ILogger logger)
     {
@@ -103,7 +112,7 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
         var wanted = pageSize + 1;
         var found = new List<WebhookLogEntry>();
 
-        if (filter.Kind == DeliveryFilterKind.All)
+        if (filter.Kind is DeliveryFilterKind.All or DeliveryFilterKind.Provider)
         {
             // Month by month back from the cursor's, or from this one, as far as anything can still be kept.
             var now = _time.GetUtcNow().UtcDateTime;
@@ -111,7 +120,10 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
             var oldest = MonthOf(now - _options.Retention);
 
             for (; found.Count < wanted && month >= oldest; month = month.AddMonths(-1))
-                found.AddRange(await QueryAsync(AllPartition(month), cursor, wanted - found.Count, cancellationToken).ConfigureAwait(false));
+            {
+                var partition = filter.Provider is { } provider ? ProviderPartition(provider, month) : AllPartition(month);
+                found.AddRange(await QueryAsync(partition, cursor, wanted - found.Count, cancellationToken).ConfigureAwait(false));
+            }
         }
         else
         {
@@ -126,16 +138,19 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
 
     internal static IEnumerable<string> PartitionsOf(WebhookLogEntry entry)
     {
-        yield return AllPartition(MonthOf(entry.ReceivedAt.UtcDateTime));
+        var month = MonthOf(entry.ReceivedAt.UtcDateTime);
+        var provider = entry.Provider;
+        yield return AllPartition(month);
+        yield return ProviderPartition(provider, month);
 
         if (entry.EventId is { } eventId)
-            yield return $"event#{eventId}";
+            yield return IdPartition("event", provider, eventId);
         if (entry.Refs?.TransactionId is { } transactionId)
-            yield return $"transaction#{transactionId}";
+            yield return IdPartition("transaction", provider, transactionId);
         if (entry.Refs?.SubscriptionId is { } subscriptionId)
-            yield return $"subscription#{subscriptionId}";
+            yield return IdPartition("subscription", provider, subscriptionId);
         if (entry.Refs?.CustomerId is { } customerId)
-            yield return $"customer#{customerId}";
+            yield return IdPartition("customer", provider, customerId);
 
         // A link type holds no "#", so link#{type} and link#{type}#{id} can never collide.
         foreach (var link in entry.Links)
@@ -149,14 +164,28 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
     {
         DeliveryFilterKind.Link when filter.LinkId is null => $"link#{filter.Value}",
         DeliveryFilterKind.Link => $"link#{filter.Value}#{filter.LinkId}",
-        DeliveryFilterKind.Event => $"event#{filter.Value}",
-        DeliveryFilterKind.Transaction => $"transaction#{filter.Value}",
-        DeliveryFilterKind.Subscription => $"subscription#{filter.Value}",
-        DeliveryFilterKind.Customer => $"customer#{filter.Value}",
+        DeliveryFilterKind.Event => IdPartition("event", filter),
+        DeliveryFilterKind.Transaction => IdPartition("transaction", filter),
+        DeliveryFilterKind.Subscription => IdPartition("subscription", filter),
+        DeliveryFilterKind.Customer => IdPartition("customer", filter),
         _ => throw new ArgumentOutOfRangeException(nameof(filter), filter.Kind, "Not a filter that reads a single partition."),
     };
 
-    private static string AllPartition(DateTime month) => $"all#{month.ToString("yyyy-MM", CultureInfo.InvariantCulture)}";
+    // DeliveryFilter makes an id filter only with both a provider and an id, so neither is ever missing here.
+    private static string IdPartition(string kind, DeliveryFilter filter) =>
+        filter is { Provider: { } provider, Value: { } id }
+            ? IdPartition(kind, provider, id)
+            : throw new ArgumentException($"A {kind} filter names no provider or no id.", nameof(filter));
+
+    private static string AllPartition(DateTime month) => $"all#{MonthText(month)}";
+
+    // The month is fixed-length and last, so even an unknown provider's name, which comes from the URL and
+    // may hold a "#", cannot make one provider's key read as another's.
+    private static string ProviderPartition(string provider, DateTime month) => $"provider#{provider}#{MonthText(month)}";
+
+    private static string IdPartition(string kind, string provider, string id) => $"{kind}#{provider}#{id}";
+
+    private static string MonthText(DateTime month) => month.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
     private static DateTime MonthOf(DateTime time) => new(time.Year, time.Month, 1, 0, 0, 0, DateTimeKind.Utc);
 
@@ -197,7 +226,7 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
                 ExclusiveStartKey = startKey,
             }, cancellationToken).ConfigureAwait(false);
 
-            entries.AddRange(response.Items.Select(ReadEntry));
+            entries.AddRange(response.Items.Select(ReadEntry).OfType<WebhookLogEntry>());
             startKey = response.LastEvaluatedKey is { Count: > 0 } last ? last : null;
         }
         while (startKey is not null && entries.Count < limit);
@@ -205,9 +234,34 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
         return entries;
     }
 
-    private static WebhookLogEntry ReadEntry(Dictionary<string, AttributeValue> item) =>
-        JsonSerializer.Deserialize<WebhookLogEntry>(item["entry"].S, EntryJson)
-        ?? throw new PaySignalException($"A delivery log item ({item["pk"].S}, {item["sk"].S}) holds no entry.");
+    /// <summary>
+    /// The entry an item holds, or null, with a warning, for one this version cannot read: written by a newer
+    /// version with a value this one does not know (before a rollback, say), or damaged by hand. Skipped
+    /// rather than thrown, since one such item would otherwise fail every page whose window holds it.
+    /// </summary>
+    private WebhookLogEntry? ReadEntry(Dictionary<string, AttributeValue> item)
+    {
+        try
+        {
+            if (item.TryGetValue("entry", out var entry) && entry.S is { } json
+                && JsonSerializer.Deserialize<WebhookLogEntry>(json, EntryJson) is { } read)
+                return read;
+        }
+        catch (JsonException exception)
+        {
+            WarnUnreadable(item, exception);
+            return null;
+        }
+
+        WarnUnreadable(item, exception: null);
+        return null;
+    }
+
+    private void WarnUnreadable(Dictionary<string, AttributeValue> item, Exception? exception) =>
+        _logger.LogWarning(
+            exception,
+            "Skipped a delivery log item in {Table} that holds no entry this version can read ({Partition}, {SortKey}).",
+            _tableName, item.GetValueOrDefault("pk")?.S, item.GetValueOrDefault("sk")?.S);
 
     /// <summary>
     /// A batch, retrying what DynamoDB hands back unprocessed when the table is throttled, with a short

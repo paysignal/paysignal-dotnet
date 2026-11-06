@@ -2,8 +2,9 @@ namespace PaySignal.Log;
 
 /// <summary>
 /// Reads the delivery log's newest entries back to a cutoff, for a feature that looks at a recent window
-/// rather than one page: Pulse (all providers) and a provider's Reconciliation check (its own). Shared so
-/// both stop paging the same way and agree on what "truncated" means.
+/// rather than one page: Pulse (every provider) and a provider's Reconciliation check (its own, read under
+/// its own key, so another provider's volume cannot use up its pages). Shared so both stop paging the same
+/// way and agree on what "truncated" means.
 /// </summary>
 internal static class LogWindow
 {
@@ -13,15 +14,17 @@ internal static class LogWindow
     private const int MaxPages = 20;
 
     /// <param name="reader">The log to read.</param>
+    /// <param name="filter">Which deliveries: <see cref="DeliveryFilter.All"/>, or one provider's.</param>
     /// <param name="cutoff">Entries at or after this are kept; older ones stop the read.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>
     /// Every entry at or after <paramref name="cutoff"/>, newest first; the newest entry overall even when
     /// it predates the cutoff (so "last delivery" is not limited to the window); and whether the cap was
-    /// reached before the cutoff or the log's end, meaning the window is incomplete.
+    /// reached before the cutoff or the log's end, meaning the window is incomplete: only the entries back to
+    /// the oldest one returned were read.
     /// </returns>
     public static async Task<(IReadOnlyList<WebhookLogEntry> Entries, WebhookLogEntry? Newest, bool Truncated)> ReadAsync(
-        IWebhookLogReader reader, DateTimeOffset cutoff, CancellationToken cancellationToken = default)
+        IWebhookLogReader reader, DeliveryFilter filter, DateTimeOffset cutoff, CancellationToken cancellationToken = default)
     {
         var entries = new List<WebhookLogEntry>();
         WebhookLogEntry? newest = null;
@@ -29,7 +32,7 @@ internal static class LogWindow
 
         for (var page = 0; page < MaxPages; page++)
         {
-            var result = await reader.ListAsync(DeliveryFilter.All, cursor, PageSize, cancellationToken).ConfigureAwait(false);
+            var result = await reader.ListAsync(filter, cursor, PageSize, cancellationToken).ConfigureAwait(false);
             if (page == 0 && result.Entries.Count > 0)
                 newest = result.Entries[0];
 

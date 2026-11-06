@@ -50,8 +50,9 @@ internal sealed class PaddleSetupCheck : IProviderSetupCheck
         IReadOnlyList<JsonElement> all;
         try
         {
-            all = await _api.ListAsync("/notification-settings", "list the notification destinations", ListPermission, cancellationToken)
-                .ConfigureAwait(false);
+            // An account has a handful of destinations, never the thousands that would reach the cap.
+            all = (await _api.ListAsync("/notification-settings", "list the notification destinations", ListPermission, cancellationToken)
+                .ConfigureAwait(false)).Items;
         }
         catch (PaySignalException exception)
         {

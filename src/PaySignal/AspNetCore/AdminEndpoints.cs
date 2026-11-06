@@ -32,6 +32,14 @@ internal static class AdminEndpoints
     // The longest id a filter or cursor may carry; longer is not an id any provider or app hands out.
     private const int MaxQueryValueLength = 200;
 
+    /// <summary>
+    /// The header the admin page sends on every call that changes something. A page on another origin
+    /// cannot send a custom header without the browser asking this app first (a CORS preflight), so a
+    /// forged form post or a plain cross-site fetch never carries it. <c>Sec-Fetch-Site</c> would not do:
+    /// browsers send it only to secure origins, so an app served over plain http would get no protection.
+    /// </summary>
+    internal const string AdminHeader = "X-PaySignal-Admin";
+
     private static readonly Assembly ResourceAssembly = typeof(AdminEndpoints).Assembly;
 
     // The page's own contract, not the app's: an app that set PascalCase names or numeric enums for its
@@ -76,8 +84,9 @@ internal static class AdminEndpoints
             return;
         }
 
-        // Read once: the page differs by nothing but the prefix and the options, both fixed by now.
-        var page = RenderPage(root, admin);
+        // Read once, with everything fixed by now filled in. The app's path base is not: it is the
+        // request's, so the page's base and its link back to the app are filled in on each request.
+        var page = RenderPage(admin);
         var accessCheck = admin.AccessCheck;
 
         // Anonymous so an app-wide fallback policy cannot refuse the page before it loads, or answer the
@@ -90,8 +99,8 @@ internal static class AdminEndpoints
         // The same page for every path below the root, so a deep link survives a reload. Never cached:
         // it carries the version the asset URLs are keyed on, and a stale copy would point at assets a
         // newer release has replaced.
-        area.MapGet("", () => PageResult(page)).AddEndpointFilter(NoStoreFilterAsync);
-        area.MapGet("{**path}", () => PageResult(page)).AddEndpointFilter(NoStoreFilterAsync);
+        area.MapGet("", (HttpRequest request) => PageResult(page, request, root)).AddEndpointFilter(NoStoreFilterAsync);
+        area.MapGet("{**path}", (HttpRequest request) => PageResult(page, request, root)).AddEndpointFilter(NoStoreFilterAsync);
 
         // The literal "assets" segment outranks the catch-all above, whatever the order they are
         // declared in. {version} only makes the URL change per release; nothing reads it.
@@ -113,18 +122,19 @@ internal static class AdminEndpoints
             GetPulseAsync(context, cancellationToken));
         api.MapGet("test-events", (HttpContext context) => ListTestEventsAsync(context));
         api.MapPost("test-events", (HttpContext context, CancellationToken cancellationToken) =>
-            SendTestEventAsync(context, prefix, cancellationToken));
+                SendTestEventAsync(context, prefix, cancellationToken))
+            .AddEndpointFilter(RequireAdminCallFilterAsync);
     }
 
     // ── Page and assets ──────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// The embedded page with its placeholders filled in. The version goes in twice: URL-escaped in the
-    /// asset paths, and plain in the element's version attribute, which is shown to a person — the
-    /// escaped form would show a git build's "+" as "%2B". Everything that lands in an attribute is
-    /// HTML-encoded.
+    /// The embedded page with the placeholders that are the same on every request filled in. The version
+    /// goes in twice: URL-escaped in the asset paths, and plain in the element's version attribute, which
+    /// is shown to a person — the escaped form would show a git build's "+" as "%2B". Everything that
+    /// lands in an attribute is HTML-encoded.
     /// </summary>
-    private static string? RenderPage(string root, AdminOptions admin)
+    private static string? RenderPage(AdminOptions admin)
     {
         using var stream = ResourceAssembly.GetManifestResourceStream(ResourceRoot + "index.html");
         if (stream is null)
@@ -132,15 +142,28 @@ internal static class AdminEndpoints
 
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd()
-            .Replace("%ADMIN_BASE%", WebUtility.HtmlEncode(root + "/"))
             .Replace("%ADMIN_VERSION%", Uri.EscapeDataString(AdminVersion))
             .Replace("%ADMIN_VERSION_PLAIN%", WebUtility.HtmlEncode(AdminVersion))
             .Replace("%ADMIN_TOKEN_URL%", WebUtility.HtmlEncode(admin.TokenUrl ?? string.Empty))
             .Replace("%ADMIN_TOKEN_FIELD%", WebUtility.HtmlEncode(admin.TokenField));
     }
 
-    private static IResult PageResult(string? page) =>
-        page is null ? Results.NotFound() : Results.Content(page, "text/html; charset=utf-8");
+    /// <summary>
+    /// The page for one request: its base is the area's root under the request's path base, as an app
+    /// behind <c>UsePathBase</c> serves it, and so is its link back to the app. The page resolves every
+    /// API and asset URL against that base.
+    /// </summary>
+    private static IResult PageResult(string? page, HttpRequest request, string root)
+    {
+        if (page is null)
+            return Results.NotFound();
+
+        var pathBase = request.PathBase.ToUriComponent();
+        var html = page
+            .Replace("%ADMIN_BASE%", WebUtility.HtmlEncode(pathBase + root + "/"))
+            .Replace("%ADMIN_APP_ROOT%", WebUtility.HtmlEncode(pathBase + "/"));
+        return Results.Content(html, "text/html; charset=utf-8");
+    }
 
     private static IResult ServeAsset(string path)
     {
@@ -179,8 +202,9 @@ internal static class AdminEndpoints
 
     /// <summary>
     /// One page of the delivery log, newest first, narrowed by at most one filter: <c>linkType</c> (with
-    /// <c>linkId</c> or without), <c>event</c>, <c>transaction</c>, <c>subscription</c> or <c>customer</c>.
-    /// Each link carries the app's page for it, when <see cref="AdminOptions.LinkTo"/> named one.
+    /// <c>linkId</c> or without), <c>event</c>, <c>transaction</c>, <c>subscription</c> or <c>customer</c>,
+    /// each of those four with <c>provider</c> or without, or <c>provider</c> alone. Each link carries the
+    /// app's page for it, when <see cref="AdminOptions.LinkTo"/> named one.
     /// </summary>
     private static async Task<IResult> ListDeliveriesAsync(
         HttpContext context, IReadOnlyDictionary<string, string> linkUrls, CancellationToken cancellationToken)
@@ -190,7 +214,8 @@ internal static class AdminEndpoints
             return Status("log_off", StatusCodes.Status404NotFound);
 
         var query = context.Request.Query;
-        if (!TryReadFilter(query, out var filter))
+        var providers = context.RequestServices.GetRequiredService<ProviderResolver>();
+        if (!TryReadFilter(query, providers, out var filter))
             return Status("bad_filter", StatusCodes.Status400BadRequest);
 
         var cursor = ValueOf(query, "cursor");
@@ -302,6 +327,10 @@ internal static class AdminEndpoints
     /// <summary>Fires one simulated event at this app's destination and waits briefly for the provider's own verdict on it.</summary>
     private static async Task<IResult> SendTestEventAsync(HttpContext context, string prefix, CancellationToken cancellationToken)
     {
+        // Checked rather than left to ReadFromJsonAsync, which throws on any other type and so answers 500.
+        if (!context.Request.HasJsonContentType())
+            return Status("json_required", StatusCodes.Status415UnsupportedMediaType);
+
         TestEventRequest? body;
         try
         {
@@ -339,17 +368,21 @@ internal static class AdminEndpoints
         $"{request.PathBase}{(prefix.Length == 0 ? string.Empty : "/" + prefix)}/webhook/{provider}";
 
     /// <summary>
-    /// The filter the query names, or <see cref="DeliveryFilter.All"/> when it names none. False when it names
-    /// more than one (each is its own key in the store, so they do not combine), a link id without its type,
-    /// or a value no provider or app would hand out.
+    /// The filter the query names, or <see cref="DeliveryFilter.All"/> when it names none. An id is the
+    /// provider's own, so it goes with <c>provider</c>, or without it, with the provider a call would use (the
+    /// configured default, or the only one registered); <c>provider</c> alone lists that provider's
+    /// deliveries. False when it names more than one filter (each is its own key in the store, so they do not
+    /// combine), a link id without its type, a provider with a link (a link names the app's record, not a
+    /// provider's), an id with no provider to read it under, or a value no provider or app would hand out.
     /// </summary>
-    private static bool TryReadFilter(IQueryCollection query, out DeliveryFilter filter)
+    private static bool TryReadFilter(IQueryCollection query, ProviderResolver providers, out DeliveryFilter filter)
     {
         filter = DeliveryFilter.All;
 
+        var provider = ValueOf(query, "provider");
         var linkType = ValueOf(query, "linkType");
         var linkId = ValueOf(query, "linkId");
-        var byId = new (string? Value, Func<string, DeliveryFilter> Make)[]
+        var byId = new (string? Value, Func<string, string, DeliveryFilter> Make)[]
         {
             (ValueOf(query, "event"), DeliveryFilter.ByEvent),
             (ValueOf(query, "transaction"), DeliveryFilter.ByTransaction),
@@ -363,24 +396,48 @@ internal static class AdminEndpoints
 
         if (linkType is not null)
         {
-            if (!DeliveryLink.IsValidType(linkType) || (linkId is not null && !DeliveryLink.IsValidId(linkId)))
+            if (provider is not null || !DeliveryLink.IsValidType(linkType) || (linkId is not null && !DeliveryLink.IsValidId(linkId)))
                 return false;
 
             filter = DeliveryFilter.ByLink(linkType, linkId);
             return true;
         }
 
-        if (named.Count == 1)
-        {
-            var value = named[0].Value!;   // Selected above for being non-null.
-            if (value.Length > MaxQueryValueLength || value.Any(char.IsControl))
-                return false;
+        if (provider is not null && !IsPlainValue(provider))
+            return false;
 
-            filter = named[0].Make(value);
+        // The name as the log holds it, whatever its case in the address. An unregistered one is kept as it
+        // is: deliveries addressed to it are logged under it.
+        var providerName = provider is null ? null : providers.Find(provider)?.Name ?? provider;
+
+        if (named.Count == 0)
+        {
+            if (providerName is not null)
+                filter = DeliveryFilter.ByProvider(providerName);
+            return true;
         }
 
+        var value = named[0].Value!;   // Selected above for being non-null.
+        if (!IsPlainValue(value))
+            return false;
+
+        if (providerName is null)
+        {
+            try
+            {
+                providerName = providers.Resolve(null).Name;
+            }
+            catch (PaySignalException)
+            {
+                return false;   // None registered, or several and no default: the id is ambiguous.
+            }
+        }
+
+        filter = named[0].Make(providerName, value);
         return true;
     }
+
+    private static bool IsPlainValue(string value) => value.Length <= MaxQueryValueLength && !value.Any(char.IsControl);
 
     /// <summary>A query value, or null when it is missing or blank: an emptied filter box means no filter.</summary>
     private static string? ValueOf(IQueryCollection query, string name)
@@ -406,6 +463,19 @@ internal static class AdminEndpoints
         return http.User.Identity?.IsAuthenticated == true
             ? Status("forbidden", StatusCodes.Status403Forbidden)
             : Status("sign_in_required", StatusCodes.Status401Unauthorized);
+    }
+
+    /// <summary>
+    /// On every call that changes something, after AllowAccess: refuses one without <see cref="AdminHeader"/>,
+    /// which only the admin page itself sends.
+    /// </summary>
+    private static async ValueTask<object?> RequireAdminCallFilterAsync(
+        EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        if (!context.HttpContext.Request.Headers.ContainsKey(AdminHeader))
+            return Status("admin_header_required", StatusCodes.Status400BadRequest);
+
+        return await next(context);
     }
 
     // ── Headers ──────────────────────────────────────────────────────────────────────────────────────

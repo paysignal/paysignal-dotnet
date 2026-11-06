@@ -27,11 +27,21 @@ public class PaddleReconciliationCheckTests
         ["endpoint_secret_key"] = secret,
     };
 
-    private static string Page(params JsonObject[] items) => new JsonObject
+    private static string Page(params JsonObject[] items) => PageOf(hasMore: false, items);
+
+    private static string PageOf(bool hasMore, params JsonObject[] items) => new JsonObject
     {
         ["data"] = new JsonArray(items.Select(i => (JsonNode)i).ToArray()),
-        ["meta"] = new JsonObject { ["pagination"] = new JsonObject { ["has_more"] = false } },
+        ["meta"] = new JsonObject { ["pagination"] = new JsonObject { ["has_more"] = hasMore } },
     }.ToJsonString();
+
+    /// <summary>Queues Paddle's list as many pages, each saying there is more, as the client reads before it stops.</summary>
+    private static RoutedPaddleHttp OnCappedList(RoutedPaddleHttp http, string path, Func<int, JsonObject> item)
+    {
+        for (var page = 0; page < PaddleApiClient.MaxListPages; page++)
+            http.On(path, HttpStatusCode.OK, PageOf(hasMore: true, item(page)));
+        return http;
+    }
 
     private static JsonObject Event(string eventId, DateTimeOffset occurredAt, string type = "transaction.completed") => new()
     {
@@ -40,11 +50,13 @@ public class PaddleReconciliationCheckTests
         ["occurred_at"] = occurredAt.ToString("O"),
     };
 
-    private static JsonObject Notification(string eventId, string status, DateTimeOffset? deliveredAt, string type = "transaction.completed") => new()
+    private static JsonObject Notification(
+        string eventId, string status, DateTimeOffset? deliveredAt, string type = "transaction.completed", DateTimeOffset? occurredAt = null) => new()
     {
         ["id"] = $"ntf_{eventId}",
         ["type"] = type,
         ["status"] = status,
+        ["occurred_at"] = (occurredAt ?? deliveredAt ?? Now.AddHours(-1)).ToString("O"),
         ["delivered_at"] = deliveredAt?.ToString("O"),
         ["payload"] = new JsonObject { ["event_id"] = eventId, ["event_type"] = type },
     };
@@ -319,6 +331,138 @@ public class PaddleReconciliationCheckTests
 
         report.WindowStart.Should().Be(Now.AddDays(-7));
         report.WindowEnd.Should().Be(Now);
+    }
+
+    // ── Comparing only what was read ─────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task with_the_log_truncated_only_deliveries_since_the_oldest_entry_read_are_compared()
+    {
+        var http = new RoutedPaddleHttp()
+            .On("/notification-settings", HttpStatusCode.OK, Page(Destination()))
+            .On("/events", HttpStatusCode.OK, Page())
+            .On("/notifications", HttpStatusCode.OK, Page(
+                Notification("evt_before", "delivered", Now.AddDays(-3)),
+                Notification("evt_after", "delivered", Now.AddHours(-2))));
+        var check = Check(http);
+
+        // A full log: every page full and another after it, the newest reaching back an hour a page.
+        var log = new EndlessLog(page => Now.AddHours(-page - 0.5));
+
+        var report = await check.CheckAsync(Context, log);
+
+        // evt_before was delivered before the oldest entry read, so it may be in the log all the same.
+        report.Flags.Should().ContainSingle().Which.EventId.Should().Be("evt_after");
+        report.Findings.Should().ContainSingle(f => f.Title == "Log" && f.Status == SetupStatus.Warning);
+    }
+
+    [Fact]
+    public async Task another_providers_deliveries_and_junk_cannot_truncate_paddles_read()
+    {
+        var http = new RoutedPaddleHttp()
+            .On("/notification-settings", HttpStatusCode.OK, Page(Destination()))
+            .On("/events", HttpStatusCode.OK, Page())
+            .On("/notifications", HttpStatusCode.OK, Page(Notification("evt_1", "delivered", Now.AddDays(-2))));
+        var check = Check(http);
+
+        // Junk posted to a provider name that does not exist, newer than Paddle's one delivery and more
+        // than a window read holds.
+        var junk = Enumerable.Range(0, 4_500).Select(i => Entry(Now.AddSeconds(-i), DeliveryOutcome.UnknownProvider, provider: "anything"));
+        var log = LogWith([.. junk, Entry(Now.AddDays(-2), DeliveryOutcome.Accepted, "evt_1")]);
+
+        var report = await check.CheckAsync(Context, log);
+
+        report.Flags.Should().BeEmpty();
+        report.Findings.Should().NotContain(f => f.Status == SetupStatus.Warning);
+    }
+
+    [Fact]
+    public async Task with_the_notifications_capped_only_events_since_the_oldest_one_read_are_checked()
+    {
+        var http = new RoutedPaddleHttp()
+            .On("/notification-settings", HttpStatusCode.OK, Page(Destination()))
+            .On("/events", HttpStatusCode.OK, Page(
+                Event("evt_recent", Now.AddHours(-3)),
+                Event("evt_before_the_cut", Now.AddHours(-30))));
+
+        // Newest first, an hour apart: the oldest read is ten hours back.
+        OnCappedList(http, "/notifications", page => Notification($"evt_{page}", "failed", null, occurredAt: Now.AddHours(-page - 1)));
+        var check = Check(http);
+
+        var report = await check.CheckAsync(Context, new InMemoryWebhookLog());
+
+        // evt_before_the_cut's notification could be past the cap; evt_recent's would have been read.
+        report.Flags.Should().ContainSingle().Which.EventId.Should().Be("evt_recent");
+        report.Findings.Should().ContainSingle(f => f.Title == "Paddle's notifications" && f.Status == SetupStatus.Warning);
+    }
+
+    [Fact]
+    public async Task paddle_is_asked_for_its_lists_newest_first()
+    {
+        var http = new RoutedPaddleHttp()
+            .On("/notification-settings", HttpStatusCode.OK, Page(Destination()))
+            .On("/events", HttpStatusCode.OK, Page())
+            .On("/notifications", HttpStatusCode.OK, Page());
+        var check = Check(http);
+
+        await check.CheckAsync(Context, new InMemoryWebhookLog());
+
+        http.Requests.Where(r => r.Path.StartsWith("/events", StringComparison.Ordinal) || r.Path.StartsWith("/notifications", StringComparison.Ordinal))
+            .Should().HaveCount(2).And.OnlyContain(r => r.Path.Contains("order_by=id%5BDESC%5D"));
+    }
+
+    [Fact]
+    public async Task with_the_events_capped_the_events_read_are_still_checked_and_it_says_so()
+    {
+        var http = new RoutedPaddleHttp()
+            .On("/notification-settings", HttpStatusCode.OK, Page(Destination()));
+        OnCappedList(http, "/events", page => Event($"evt_{page}", Now.AddHours(-page - 1)));
+        http.On("/notifications", HttpStatusCode.OK, Page());
+        var check = Check(http);
+
+        var report = await check.CheckAsync(Context, new InMemoryWebhookLog());
+
+        report.Flags.Should().HaveCount(PaddleApiClient.MaxListPages).And.OnlyContain(f => f.Kind == ReconciliationFlagKind.EventNeverSent);
+        report.Findings.Should().ContainSingle(f => f.Title == "Paddle's events" && f.Status == SetupStatus.Warning);
+    }
+
+    [Fact]
+    public async Task nothing_outside_the_window_is_flagged_whatever_paddle_returns()
+    {
+        var http = new RoutedPaddleHttp()
+            .On("/notification-settings", HttpStatusCode.OK, Page(Destination()))
+            .On("/events", HttpStatusCode.OK, Page(Event("evt_old", Now.AddDays(-9))))
+            .On("/notifications", HttpStatusCode.OK, Page(Notification("evt_older", "delivered", Now.AddDays(-8))));
+        var check = Check(http);
+
+        var report = await check.CheckAsync(Context, new InMemoryWebhookLog());
+
+        report.Flags.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task a_complete_read_has_no_warning()
+    {
+        var http = new RoutedPaddleHttp()
+            .On("/notification-settings", HttpStatusCode.OK, Page(Destination()))
+            .On("/events", HttpStatusCode.OK, Page())
+            .On("/notifications", HttpStatusCode.OK, Page());
+        var check = Check(http);
+
+        var report = await check.CheckAsync(Context, new InMemoryWebhookLog());
+
+        report.Findings.Should().OnlyContain(f => f.Status == SetupStatus.Ok);
+    }
+
+    /// <summary>A log that always has another page: one Paddle entry per page, each older than the last.</summary>
+    private sealed class EndlessLog(Func<int, DateTimeOffset> receivedAt) : IWebhookLogReader
+    {
+        public Task<DeliveryPage> ListAsync(DeliveryFilter filter, string? cursor, int pageSize, CancellationToken cancellationToken = default)
+        {
+            var page = cursor is null ? 0 : int.Parse(cursor);
+            var entry = Entry(receivedAt(page), DeliveryOutcome.Accepted, $"evt_logged_{page}");
+            return Task.FromResult(new DeliveryPage([entry], (page + 1).ToString()));
+        }
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
