@@ -55,7 +55,7 @@ public class InMemoryWebhookLogTests
         await log.WriteAsync(Entry("match", Now) with { Refs = new PaymentRefs(SubscriptionId: "sub_1") });
         await log.WriteAsync(Entry("other", Now.AddMinutes(-1)) with { Refs = new PaymentRefs(SubscriptionId: "sub_2") });
 
-        var page = await log.ListAsync(DeliveryFilter.BySubscription("sub_1"), null, 25);
+        var page = await log.ListAsync(DeliveryFilter.BySubscription("paddle", "sub_1"), null, 25);
 
         page.Entries.Select(e => e.Id).Should().Equal("match");
     }

@@ -196,10 +196,10 @@ public sealed class DynamoWebhookLogTests : IAsyncLifetime
 
     public static TheoryData<string, DeliveryFilter> Filters => new()
     {
-        { "event", DeliveryFilter.ByEvent("evt_match") },
-        { "transaction", DeliveryFilter.ByTransaction("txn_match") },
-        { "subscription", DeliveryFilter.BySubscription("sub_match") },
-        { "customer", DeliveryFilter.ByCustomer("ctm_match") },
+        { "event", DeliveryFilter.ByEvent("paddle", "evt_match") },
+        { "transaction", DeliveryFilter.ByTransaction("paddle", "txn_match") },
+        { "subscription", DeliveryFilter.BySubscription("paddle", "sub_match") },
+        { "customer", DeliveryFilter.ByCustomer("paddle", "ctm_match") },
         { "link", DeliveryFilter.ByLink("license", "L-MATCH") },
     };
 
@@ -217,6 +217,62 @@ public sealed class DynamoWebhookLogTests : IAsyncLifetime
         var page = await log.ListAsync(filter, null, 25);
 
         page.Entries.Select(e => e.Id).Should().Equal(["match"], because: $"the {name} filter names only it");
+    }
+
+    [DynamoFact]
+    public async Task a_provider_lists_only_its_own_deliveries_back_through_the_months()
+    {
+        var log = Log();
+        await log.WriteAsync(Entry("paddle-now", Now));
+        await log.WriteAsync(Entry("stripe-now", Now.AddMinutes(-1)) with { Provider = "stripe" });
+        await log.WriteAsync(Entry("paddle-july", new DateTimeOffset(2100, 7, 3, 9, 0, 0, TimeSpan.Zero)));
+
+        var paddle = await log.ListAsync(DeliveryFilter.ByProvider("paddle"), null, 25);
+        var all = await log.ListAsync(DeliveryFilter.All, null, 25);
+
+        paddle.Entries.Select(e => e.Id).Should().Equal("paddle-now", "paddle-july");
+        all.Entries.Select(e => e.Id).Should().Equal("paddle-now", "stripe-now", "paddle-july");
+    }
+
+    [DynamoFact]
+    public async Task a_providers_cursor_pages_through_its_deliveries_only()
+    {
+        var log = Log();
+        await WriteAllAsync(log, Enumerable.Range(0, 6).Select(i =>
+            Entry($"e{i}", Now.AddMinutes(-i)) with { Provider = i % 2 == 0 ? "paddle" : "stripe" }));
+
+        var first = await log.ListAsync(DeliveryFilter.ByProvider("paddle"), null, 2);
+        var second = await log.ListAsync(DeliveryFilter.ByProvider("paddle"), first.NextCursor, 2);
+
+        first.Entries.Concat(second.Entries).Select(e => e.Id).Should().Equal("e0", "e2", "e4");
+        second.NextCursor.Should().BeNull();
+    }
+
+    [DynamoFact]
+    public async Task the_same_id_from_two_providers_is_kept_apart()
+    {
+        var log = Log();
+        await log.WriteAsync(Entry("paddle", Now, new PaymentRefs("txn_1", "sub_1", "ctm_1")) with { EventId = "evt_1" });
+        await log.WriteAsync(Entry("stripe", Now.AddMinutes(-1), new PaymentRefs("txn_1", "sub_1", "ctm_1")) with { EventId = "evt_1", Provider = "stripe" });
+
+        (await log.ListAsync(DeliveryFilter.ByEvent("stripe", "evt_1"), null, 25)).Entries.Select(e => e.Id).Should().Equal("stripe");
+        (await log.ListAsync(DeliveryFilter.BySubscription("paddle", "sub_1"), null, 25)).Entries.Select(e => e.Id).Should().Equal("paddle");
+    }
+
+    [Fact]
+    public void every_key_holding_a_providers_ids_names_the_provider()
+    {
+        var entry = Entry("e1", Now, new PaymentRefs("txn_1", "sub_1", "ctm_1"), new DeliveryLink("license", "L-1"));
+
+        DynamoWebhookLog.PartitionsOf(entry).Should().Equal(
+            "all#2100-09",
+            "provider#paddle#2100-09",
+            "event#paddle#evt_e1",
+            "transaction#paddle#txn_1",
+            "subscription#paddle#sub_1",
+            "customer#paddle#ctm_1",
+            "link#license",
+            "link#license#L-1");
     }
 
     [DynamoFact]
@@ -251,7 +307,7 @@ public sealed class DynamoWebhookLogTests : IAsyncLifetime
         var log = Log();
         var links = Enumerable.Range(0, 12).Select(i => new DeliveryLink($"type{i}", $"id{i}")).ToArray();
 
-        // 1 month + 4 ids + 2 per link = 29 items, over BatchWriteItem's 25.
+        // 2 months (every delivery, and the provider's) + 4 ids + 2 per link = 30 items, over BatchWriteItem's 25.
         await log.WriteAsync(Entry("many", Now, new PaymentRefs("txn", "sub", "ctm"), links));
 
         (await log.ListAsync(DeliveryFilter.ByLink("type11", "id11"), null, 25)).Entries.Should().ContainSingle();

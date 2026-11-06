@@ -213,7 +213,8 @@ internal static class AdminEndpoints
             return Status("log_off", StatusCodes.Status404NotFound);
 
         var query = context.Request.Query;
-        if (!TryReadFilter(query, out var filter))
+        var providers = context.RequestServices.GetRequiredService<ProviderResolver>();
+        if (!TryReadFilter(query, providers, out var filter))
             return Status("bad_filter", StatusCodes.Status400BadRequest);
 
         var cursor = ValueOf(query, "cursor");
@@ -366,17 +367,21 @@ internal static class AdminEndpoints
         $"{request.PathBase}{(prefix.Length == 0 ? string.Empty : "/" + prefix)}/webhook/{provider}";
 
     /// <summary>
-    /// The filter the query names, or <see cref="DeliveryFilter.All"/> when it names none. False when it names
-    /// more than one (each is its own key in the store, so they do not combine), a link id without its type,
-    /// or a value no provider or app would hand out.
+    /// The filter the query names, or <see cref="DeliveryFilter.All"/> when it names none. An id is the
+    /// provider's own, so it goes with <c>provider</c>, or without it, with the provider a call would use (the
+    /// configured default, or the only one registered); <c>provider</c> alone lists that provider's
+    /// deliveries. False when it names more than one filter (each is its own key in the store, so they do not
+    /// combine), a link id without its type, a provider with a link (a link names the app's record, not a
+    /// provider's), an id with no provider to read it under, or a value no provider or app would hand out.
     /// </summary>
-    private static bool TryReadFilter(IQueryCollection query, out DeliveryFilter filter)
+    private static bool TryReadFilter(IQueryCollection query, ProviderResolver providers, out DeliveryFilter filter)
     {
         filter = DeliveryFilter.All;
 
+        var provider = ValueOf(query, "provider");
         var linkType = ValueOf(query, "linkType");
         var linkId = ValueOf(query, "linkId");
-        var byId = new (string? Value, Func<string, DeliveryFilter> Make)[]
+        var byId = new (string? Value, Func<string, string, DeliveryFilter> Make)[]
         {
             (ValueOf(query, "event"), DeliveryFilter.ByEvent),
             (ValueOf(query, "transaction"), DeliveryFilter.ByTransaction),
@@ -390,24 +395,48 @@ internal static class AdminEndpoints
 
         if (linkType is not null)
         {
-            if (!DeliveryLink.IsValidType(linkType) || (linkId is not null && !DeliveryLink.IsValidId(linkId)))
+            if (provider is not null || !DeliveryLink.IsValidType(linkType) || (linkId is not null && !DeliveryLink.IsValidId(linkId)))
                 return false;
 
             filter = DeliveryFilter.ByLink(linkType, linkId);
             return true;
         }
 
-        if (named.Count == 1)
-        {
-            var value = named[0].Value!;   // Selected above for being non-null.
-            if (value.Length > MaxQueryValueLength || value.Any(char.IsControl))
-                return false;
+        if (provider is not null && !IsPlainValue(provider))
+            return false;
 
-            filter = named[0].Make(value);
+        // The name as the log holds it, whatever its case in the address. An unregistered one is kept as it
+        // is: deliveries addressed to it are logged under it.
+        var providerName = provider is null ? null : providers.Find(provider)?.Name ?? provider;
+
+        if (named.Count == 0)
+        {
+            if (providerName is not null)
+                filter = DeliveryFilter.ByProvider(providerName);
+            return true;
         }
 
+        var value = named[0].Value!;   // Selected above for being non-null.
+        if (!IsPlainValue(value))
+            return false;
+
+        if (providerName is null)
+        {
+            try
+            {
+                providerName = providers.Resolve(null).Name;
+            }
+            catch (PaySignalException)
+            {
+                return false;   // None registered, or several and no default: the id is ambiguous.
+            }
+        }
+
+        filter = named[0].Make(providerName, value);
         return true;
     }
+
+    private static bool IsPlainValue(string value) => value.Length <= MaxQueryValueLength && !value.Any(char.IsControl);
 
     /// <summary>A query value, or null when it is missing or blank: an emptied filter box means no filter.</summary>
     private static string? ValueOf(IQueryCollection query, string name)

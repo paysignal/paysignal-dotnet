@@ -130,10 +130,12 @@ internal sealed class PaddleReconciliationCheck : IProviderReconciliationCheck
             return new ReconciliationReport(Provider, windowStart, now, findings, []);
         }
 
-        var (logEntries, _, truncated) = await LogWindow.ReadAsync(log, windowStart, cancellationToken).ConfigureAwait(false);
-        var ownEntries = logEntries.Where(e => e.Provider == Provider).ToList();
+        // Paddle's own deliveries only, read under their own key: another provider's volume, or junk posted
+        // to a provider name that does not exist, cannot use up the pages this reads.
+        var (logEntries, _, truncated) = await LogWindow.ReadAsync(log, DeliveryFilter.ByProvider(Provider), windowStart, cancellationToken)
+            .ConfigureAwait(false);
 
-        var flags = Flags(events, notifications, ownEntries, now).OrderByDescending(f => f.At).ToList();
+        var flags = Flags(events, notifications, logEntries, now).OrderByDescending(f => f.At).ToList();
 
         findings.Add(new SetupFinding(
             "This app's destination", SetupStatus.Ok,

@@ -12,14 +12,23 @@ namespace PaySignal.DynamoDb;
 /// The delivery log in one DynamoDB table: string partition key <c>pk</c>, string sort key <c>sk</c>, time to
 /// live on <c>expiresAt</c>. Each entry is written whole under every key a filter reads it by, so any page is
 /// one query with no second read — <c>all#{yyyy-MM}</c> (every delivery, by month of arrival),
-/// <c>event#{id}</c>, <c>transaction#{id}</c>, <c>subscription#{id}</c>, <c>customer#{id}</c>,
+/// <c>provider#{provider}#{yyyy-MM}</c> (one provider's, by month), <c>event#{provider}#{id}</c>,
+/// <c>transaction#{provider}#{id}</c>, <c>subscription#{provider}#{id}</c>, <c>customer#{provider}#{id}</c>,
 /// <c>link#{type}</c> and <c>link#{type}#{id}</c>. The sort key is the arrival time then the entry's id, so
 /// every partition reads newest first, and it is the cursor too.
 /// </summary>
 /// <remarks>
-/// Every delivery goes under a month rather than one key, so no single key takes every write, and not under a
-/// day: a quiet log, a few deliveries a week, would have a page walk dozens of empty days. A month keeps a
-/// page to a query or two.
+/// <para>
+/// The provider is in every key that holds a provider's own ids, and has a month key of its own, so one
+/// provider's volume never crowds another's out of a window read such as Reconciliation's. A link names the
+/// app's own record, whichever provider paid for it, so its keys name none.
+/// </para>
+/// <para>
+/// Deliveries go under a month rather than under one key for ever, so a key's partition stays bounded, and
+/// not under a day: a quiet log, a few deliveries a week, would have a page walk dozens of empty days. A
+/// month keeps a page to a query or two. The current month's key still takes every write, which webhook
+/// volumes never come near DynamoDB's limit for.
+/// </para>
 /// </remarks>
 internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
 {
@@ -103,7 +112,7 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
         var wanted = pageSize + 1;
         var found = new List<WebhookLogEntry>();
 
-        if (filter.Kind == DeliveryFilterKind.All)
+        if (filter.Kind is DeliveryFilterKind.All or DeliveryFilterKind.Provider)
         {
             // Month by month back from the cursor's, or from this one, as far as anything can still be kept.
             var now = _time.GetUtcNow().UtcDateTime;
@@ -111,7 +120,10 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
             var oldest = MonthOf(now - _options.Retention);
 
             for (; found.Count < wanted && month >= oldest; month = month.AddMonths(-1))
-                found.AddRange(await QueryAsync(AllPartition(month), cursor, wanted - found.Count, cancellationToken).ConfigureAwait(false));
+            {
+                var partition = filter.Provider is { } provider ? ProviderPartition(provider, month) : AllPartition(month);
+                found.AddRange(await QueryAsync(partition, cursor, wanted - found.Count, cancellationToken).ConfigureAwait(false));
+            }
         }
         else
         {
@@ -126,16 +138,19 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
 
     internal static IEnumerable<string> PartitionsOf(WebhookLogEntry entry)
     {
-        yield return AllPartition(MonthOf(entry.ReceivedAt.UtcDateTime));
+        var month = MonthOf(entry.ReceivedAt.UtcDateTime);
+        var provider = entry.Provider;
+        yield return AllPartition(month);
+        yield return ProviderPartition(provider, month);
 
         if (entry.EventId is { } eventId)
-            yield return $"event#{eventId}";
+            yield return IdPartition("event", provider, eventId);
         if (entry.Refs?.TransactionId is { } transactionId)
-            yield return $"transaction#{transactionId}";
+            yield return IdPartition("transaction", provider, transactionId);
         if (entry.Refs?.SubscriptionId is { } subscriptionId)
-            yield return $"subscription#{subscriptionId}";
+            yield return IdPartition("subscription", provider, subscriptionId);
         if (entry.Refs?.CustomerId is { } customerId)
-            yield return $"customer#{customerId}";
+            yield return IdPartition("customer", provider, customerId);
 
         // A link type holds no "#", so link#{type} and link#{type}#{id} can never collide.
         foreach (var link in entry.Links)
@@ -149,14 +164,22 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
     {
         DeliveryFilterKind.Link when filter.LinkId is null => $"link#{filter.Value}",
         DeliveryFilterKind.Link => $"link#{filter.Value}#{filter.LinkId}",
-        DeliveryFilterKind.Event => $"event#{filter.Value}",
-        DeliveryFilterKind.Transaction => $"transaction#{filter.Value}",
-        DeliveryFilterKind.Subscription => $"subscription#{filter.Value}",
-        DeliveryFilterKind.Customer => $"customer#{filter.Value}",
+        DeliveryFilterKind.Event => IdPartition("event", filter.Provider!, filter.Value!),
+        DeliveryFilterKind.Transaction => IdPartition("transaction", filter.Provider!, filter.Value!),
+        DeliveryFilterKind.Subscription => IdPartition("subscription", filter.Provider!, filter.Value!),
+        DeliveryFilterKind.Customer => IdPartition("customer", filter.Provider!, filter.Value!),
         _ => throw new ArgumentOutOfRangeException(nameof(filter), filter.Kind, "Not a filter that reads a single partition."),
     };
 
-    private static string AllPartition(DateTime month) => $"all#{month.ToString("yyyy-MM", CultureInfo.InvariantCulture)}";
+    private static string AllPartition(DateTime month) => $"all#{MonthText(month)}";
+
+    // The month is fixed-length and last, so even an unknown provider's name, which comes from the URL and
+    // may hold a "#", cannot make one provider's key read as another's.
+    private static string ProviderPartition(string provider, DateTime month) => $"provider#{provider}#{MonthText(month)}";
+
+    private static string IdPartition(string kind, string provider, string id) => $"{kind}#{provider}#{id}";
+
+    private static string MonthText(DateTime month) => month.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
     private static DateTime MonthOf(DateTime time) => new(time.Year, time.Month, 1, 0, 0, 0, DateTimeKind.Utc);
 

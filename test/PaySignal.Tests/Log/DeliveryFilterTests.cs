@@ -15,14 +15,20 @@ public class DeliveryFilterTests
     public static TheoryData<DeliveryFilter, bool> Cases => new()
     {
         { DeliveryFilter.All, true },
-        { DeliveryFilter.ByEvent("evt_1"), true },
-        { DeliveryFilter.ByEvent("evt_2"), false },
-        { DeliveryFilter.ByTransaction("txn_1"), true },
-        { DeliveryFilter.ByTransaction("txn_2"), false },
-        { DeliveryFilter.BySubscription("sub_1"), true },
-        { DeliveryFilter.BySubscription("sub_2"), false },
-        { DeliveryFilter.ByCustomer("ctm_1"), true },
-        { DeliveryFilter.ByCustomer("ctm_2"), false },
+        { DeliveryFilter.ByProvider("paddle"), true },
+        { DeliveryFilter.ByProvider("stripe"), false },
+        { DeliveryFilter.ByEvent("paddle", "evt_1"), true },
+        { DeliveryFilter.ByEvent("paddle", "evt_2"), false },
+        { DeliveryFilter.ByEvent("stripe", "evt_1"), false },
+        { DeliveryFilter.ByTransaction("paddle", "txn_1"), true },
+        { DeliveryFilter.ByTransaction("paddle", "txn_2"), false },
+        { DeliveryFilter.ByTransaction("stripe", "txn_1"), false },
+        { DeliveryFilter.BySubscription("paddle", "sub_1"), true },
+        { DeliveryFilter.BySubscription("paddle", "sub_2"), false },
+        { DeliveryFilter.BySubscription("stripe", "sub_1"), false },
+        { DeliveryFilter.ByCustomer("paddle", "ctm_1"), true },
+        { DeliveryFilter.ByCustomer("paddle", "ctm_2"), false },
+        { DeliveryFilter.ByCustomer("stripe", "ctm_1"), false },
         { DeliveryFilter.ByLink("license"), true },
         { DeliveryFilter.ByLink("license", "L-1"), true },
         { DeliveryFilter.ByLink("license", "L-2"), false },
@@ -41,7 +47,7 @@ public class DeliveryFilterTests
     {
         var bare = new WebhookLogEntry("e2", "paddle", DateTimeOffset.UnixEpoch, DeliveryOutcome.Rejected);
 
-        DeliveryFilter.BySubscription("sub_1").Matches(bare).Should().BeFalse();
+        DeliveryFilter.BySubscription("paddle", "sub_1").Matches(bare).Should().BeFalse();
     }
 
     [Fact]
@@ -55,8 +61,24 @@ public class DeliveryFilterTests
     [Fact]
     public void an_id_filter_needs_an_id()
     {
-        var act = () => DeliveryFilter.ByEvent(" ");
+        var act = () => DeliveryFilter.ByEvent("paddle", " ");
 
         act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void an_id_filter_needs_its_provider()
+    {
+        var act = () => DeliveryFilter.ByEvent(" ", "evt_1");
+
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void a_link_filter_matches_whatever_the_provider()
+    {
+        var stripe = Entry with { Provider = "stripe" };
+
+        DeliveryFilter.ByLink("license", "L-1").Matches(stripe).Should().BeTrue();
     }
 }

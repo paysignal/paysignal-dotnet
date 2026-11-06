@@ -18,7 +18,7 @@ internal static class PulseCalculator
         IWebhookLogReader reader, TimeProvider time, CancellationToken cancellationToken = default)
     {
         var now = time.GetUtcNow();
-        var (entries, newest, truncated) = await LogWindow.ReadAsync(reader, now.AddDays(-WindowDays), cancellationToken).ConfigureAwait(false);
+        var (entries, newest, truncated) = await LogWindow.ReadAsync(reader, DeliveryFilter.All, now.AddDays(-WindowDays), cancellationToken).ConfigureAwait(false);
         return Compute(entries, now, newest?.ReceivedAt, truncated);
     }
 

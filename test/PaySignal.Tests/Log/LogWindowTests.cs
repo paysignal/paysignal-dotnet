@@ -21,7 +21,7 @@ public class LogWindowTests
             [EntryAt(now), EntryAt(now.AddDays(-1)), EntryAt(now.AddDays(-10))],
         ]);
 
-        var (entries, newest, truncated) = await LogWindow.ReadAsync(reader, now.AddDays(-5));
+        var (entries, newest, truncated) = await LogWindow.ReadAsync(reader, DeliveryFilter.All, now.AddDays(-5));
 
         entries.Should().HaveCount(2);
         newest!.ReceivedAt.Should().Be(now);
@@ -34,7 +34,7 @@ public class LogWindowTests
         var now = DateTimeOffset.UtcNow;
         var reader = new PagedFakeReader([[EntryAt(now.AddDays(-30))]]);
 
-        var (entries, newest, truncated) = await LogWindow.ReadAsync(reader, now.AddDays(-5));
+        var (entries, newest, truncated) = await LogWindow.ReadAsync(reader, DeliveryFilter.All, now.AddDays(-5));
 
         entries.Should().BeEmpty();
         newest!.ReceivedAt.Should().Be(now.AddDays(-30));
@@ -46,7 +46,7 @@ public class LogWindowTests
     {
         var reader = new PagedFakeReader([[]]);
 
-        var (entries, newest, truncated) = await LogWindow.ReadAsync(reader, DateTimeOffset.UtcNow.AddDays(-5));
+        var (entries, newest, truncated) = await LogWindow.ReadAsync(reader, DeliveryFilter.All, DateTimeOffset.UtcNow.AddDays(-5));
 
         entries.Should().BeEmpty();
         newest.Should().BeNull();
@@ -63,7 +63,7 @@ public class LogWindowTests
             [EntryAt(now.AddDays(-1))],
         ]);
 
-        var (entries, _, truncated) = await LogWindow.ReadAsync(reader, now.AddDays(-30));
+        var (entries, _, truncated) = await LogWindow.ReadAsync(reader, DeliveryFilter.All, now.AddDays(-30));
 
         entries.Should().HaveCount(2);
         truncated.Should().BeFalse();
@@ -77,19 +77,33 @@ public class LogWindowTests
         var pages = Enumerable.Range(0, 21).Select(_ => new[] { EntryAt(now) }).ToArray();
         var reader = new PagedFakeReader(pages);
 
-        var (entries, _, truncated) = await LogWindow.ReadAsync(reader, now.AddDays(-30));
+        var (entries, _, truncated) = await LogWindow.ReadAsync(reader, DeliveryFilter.All, now.AddDays(-30));
 
         entries.Should().HaveCount(20); // one entry per page, capped at 20 pages
         truncated.Should().BeTrue();
     }
 
-    /// <summary>Hands out fixed pages in order, ignoring the filter (LogWindow always asks for <see cref="DeliveryFilter.All"/>).</summary>
+    [Fact]
+    public async Task every_page_is_read_through_the_filter_it_was_given()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var reader = new PagedFakeReader([[EntryAt(now)], [EntryAt(now.AddMinutes(-1))]]);
+
+        await LogWindow.ReadAsync(reader, DeliveryFilter.ByProvider("paddle"), now.AddDays(-1));
+
+        reader.Filters.Should().HaveCount(2).And.OnlyContain(filter => filter == DeliveryFilter.ByProvider("paddle"));
+    }
+
+    /// <summary>Hands out fixed pages in order, whatever the filter, and keeps the filters it was asked for.</summary>
     private sealed class PagedFakeReader(IReadOnlyList<IReadOnlyList<WebhookLogEntry>> pages) : IWebhookLogReader
     {
         private int _next;
 
+        public List<DeliveryFilter> Filters { get; } = [];
+
         public Task<DeliveryPage> ListAsync(DeliveryFilter filter, string? cursor, int pageSize, CancellationToken cancellationToken = default)
         {
+            Filters.Add(filter);
             var index = _next;
             var page = index < pages.Count ? pages[index] : [];
             _next++;
