@@ -207,14 +207,30 @@ builder.Services
 app.MapPaySignal();   // also maps /paysignal/admin
 ```
 
-- **`AllowAccess`** is the only access decision, run on every call the page makes. It sees
+- **`AllowAccess`** is the only access decision, run on every call the page makes to its API. It sees
   `HttpContext.User` as the app's own authentication set it; PaySignal keeps no session, cookie or key of
   its own. Nothing is mapped without it. Never "any signed-in user": the log spans every customer.
+- **The page shell is served without `AllowAccess`**, to anyone who opens `{prefix}/admin`: it is code with no
+  data, and it must load before it can ask the app who is signed in. It does show the PaySignal version, with
+  the commit it was built from, and the `TokenFrom` URL. Everything the page shows past that comes from the API.
+- **`AccessChecks.DevelopmentOnly`** is a ready-made `AllowAccess` for an app with no sign-in of its own,
+  such as a local demo: a request from a loopback address, with no forwarded header (`Forwarded`,
+  `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-IP`), to an app running in the
+  Development environment. Loopback alone is not enough: a proxy on the same host (nginx, a sidecar) connects
+  from loopback for every request from the internet, and nginx's default `proxy_pass` adds no forwarded
+  header. Never deploy an app in Development with it.
 - **`TokenFrom(url)`** is for an app that holds its access token in browser memory rather than a cookie.
   The page, a new tab with nothing in memory, POSTs to that same-origin URL, keeps the token from the
   answer (`accessToken` by default) and sends it as a bearer token. A cookie-based app leaves it out.
 - **`UseDynamoDb(table)`** turns on the delivery log. Without a store the page still opens and says the
   log is off.
+
+The page follows the app's path base: under `UsePathBase("/myapp")` it is at `/myapp/paysignal/admin`, and
+its "Go to the app" link goes to `/myapp/`. A call that changes something, which today is sending a test
+event, must be JSON (anything else is a 415) and carry an `X-PaySignal-Admin` header (without it, a 400). The
+page sends both. A page on another origin cannot send that header without the browser asking the app first,
+so a forged cross-site post never carries it, unless the app's own CORS policy lets other origins send
+credentialed requests with any header.
 
 ### The Setup page
 
@@ -225,9 +241,11 @@ and stores nothing. For Paddle:
 - the API key is set, and it and `ApiUrl` are for the same environment;
 - `WebhookSecret` is set;
 - `CheckoutSigningKey` is set, without which no checkout can start and no purchase is raised;
-- a URL destination points at this app's webhook path, `{prefix}/webhook/paddle`. Only the path is
-  compared: behind a CDN or gateway the app may not see the host Paddle calls. When none does, it lists
-  where the account's destinations do point, which is how a mistyped path shows;
+- a URL destination points at this app's webhook path, `{prefix}/webhook/paddle`: its path ends in it, on a
+  segment boundary. Only the path is compared: behind a CDN or gateway the app may not see the host Paddle
+  calls, and a gateway that strips a prefix, such as an API Gateway stage (`/prod/paysignal/webhook/paddle`),
+  still matches. When none does, it lists where the account's destinations do point, which is how a mistyped
+  path shows;
 - for each destination that does: it is active, it receives real events (`traffic_source` is `platform`
   or `all`, not `simulation` only), it is subscribed to all five events PaySignal maps (the missing ones
   listed), it sends version 1 payloads, and whether it signs with this app's `WebhookSecret`. Events it is
@@ -290,12 +308,18 @@ The service needs `dynamodb:BatchWriteItem` and `dynamodb:Query` on it (CDK's `g
 covers both). The store uses the app's registered `IAmazonDynamoDB`, so the app's region, credentials and
 endpoint apply, or the SDK's default client when there is none.
 
-Each entry is written whole under every key a filter reads it by — every delivery by month of arrival, and
-by event, transaction, subscription, customer, link type and linked record — so every page of the log is
-one query. A purchase carrying an event, transaction, subscription and customer id and one link is seven
-small items. Entries expire after 90 days
+Each entry is written whole under every key a filter reads it by — every delivery by month of arrival, each
+provider's by month, and by event, transaction, subscription, customer, link type and linked record — so
+every page of the log is one query. An event, transaction, subscription or customer id is the provider's
+own, so its key names the provider too, and so does a filter on it: on the page, an id from a row filters
+under that row's provider, and one typed in under the provider the app calls by default. A link names the
+app's own record, so its keys name no provider. A purchase carrying an event, transaction, subscription
+and customer id and one link is eight small items. Entries expire after 90 days
 (`dynamo => dynamo.Retention = …` to change it). `dynamo => dynamo.CreateTableIfMissing = true` creates the
 table on first use, for local development only.
+
+An item the store cannot read an entry from, such as one written by a newer version before a rollback, is
+skipped with a warning that names its keys, rather than failing every page whose window holds it.
 
 `UseInMemoryLog()` keeps the log in the process instead, for tests and trying the page out; it is lost on
 restart. An app can supply its own store with `UseLog(services => new MyLog(…))`, implementing
@@ -347,7 +371,17 @@ Four things are flagged:
   failed outside the handlers, with the entry's detail.
 
 An event or a notification within the last five minutes is not flagged yet — ordinary delivery lag, not a
-mismatch. When more than one destination signs with this app's secret, or none does, reconciliation cannot
+mismatch.
+
+It compares only what it read, and says when that was not everything. The log is read for Paddle's own
+deliveries, under their own key, so another provider's deliveries, or junk posted to a provider name that
+does not exist, take none of its pages. When Paddle's deliveries in the window fill more than one read, it
+compares only what Paddle delivered after the oldest entry it read. Paddle's events and notifications are
+read newest first, 2,000 of each at most. When the notifications are cut there, events are checked for having
+been sent only back to the oldest notification read; when the events are, only the newest 2,000 are checked. Each cut is a warning, and the page then shows the
+report as incomplete rather than all clear.
+
+When more than one destination signs with this app's secret, or none does, reconciliation cannot
 tell which one is this app's and says to fix Setup first, the same way Setup itself would already be
 flagging it. A provider takes part by implementing `IProviderReconciliationCheck` (`PaySignal.Reconciliation`);
 `AddPaddle` registers Paddle's.
@@ -356,10 +390,12 @@ flagging it. A provider takes part by implementing `IProviderReconciliationCheck
 
 Counts, not money — the provider's own dashboard already covers revenue; Pulse exists for what that
 dashboard cannot show, the gap Reconciliation catches. Reads the log only: deliveries per day for the last
-two weeks (by outcome and by signal), the time since the last delivery of any kind, and how long delivery
-usually takes after the provider says an event happened (average and longest, over deliveries that carry a
-time to compare — a rejected or unknown-provider entry does not). A log large enough to fill this page in
-one pass shows a note that the counts are a lower bound rather than reading it in full.
+two weeks, by UTC day (by outcome and by signal), the time since the last delivery of any kind, and how long
+delivery takes after the provider says an event happened. That lag is a median and a 95th percentile over
+each event's first attempt, so a retry after a handler failed, or a replay from the provider's dashboard,
+hours later, does not read as hours of lag; a rejected or unknown-provider entry carries no time to compare.
+A log large enough to fill this page in one pass shows a note that the counts are a lower bound rather than
+reading it in full. Deliveries and Reconciliation show times in the reader's own zone, and name it.
 
 ### Sending a test event
 
@@ -372,8 +408,10 @@ automated. For Paddle: creates a notification simulation
 simulated payload is the provider's own demo data, not this app's, so it usually arrives and is logged as
 `ignored` rather than raising a signal: this proves delivery and verification work, not the business logic
 behind a real purchase. When the log is on and the event carries an id, the page offers to open it straight
-on Deliveries. A provider takes part by implementing `IProviderTestEventSender` (`PaySignal.TestEvents`);
-`AddPaddle` registers Paddle's.
+on Deliveries. Paddle out of reach before the event is sent says so, as a result rather than an error; out of
+reach once it was sent, while its result is polled, the page says it was sent and to check Deliveries rather
+than send another, since a retry sends a second one. A provider takes part by implementing
+`IProviderTestEventSender` (`PaySignal.TestEvents`); `AddPaddle` registers Paddle's.
 
 ## Logging
 
@@ -394,6 +432,7 @@ from the log alone. It logs ids and codes: never the body, a signature, an email
 | Error | `Could not write the paddle delivery of evt_… to the delivery log. The webhook's answer is unchanged.`, with the exception | The delivery log's store failed. Only with the admin area's log on. |
 | Error | `Gave up writing the paddle delivery of evt_… to the delivery log after 2 seconds. The webhook's answer is unchanged.`, with the exception | The delivery log's store took longer than 2 seconds. Only with the admin area's log on. |
 | Warning | `A handler linked more than 10 records to one delivery; license L-… is left out of the delivery log.` | A handler called `IWebhookDelivery.Link` past the cap. |
+| Warning | `Skipped a delivery log item in myapp-paysignal-log that holds no entry this version can read (all#2026-11, 2026-11-06T…#…).` | The DynamoDB store read an item it cannot read an entry from, such as one a newer version wrote before a rollback. The admin page leaves it out and shows the rest. |
 
 `evt_…` is Paddle's event id, the one in its notification log, so a line here matches a delivery there. A
 provider that verifies an event but has nothing to raise returns `WebhookOutcome.Ignored(reason)`, and the
