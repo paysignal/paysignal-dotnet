@@ -30,17 +30,17 @@ public class PaddleSetupCheckTests
         int apiVersion = 1,
         string type = "url",
         IEnumerable<string>? events = null) => new()
-    {
-        ["id"] = id,
-        ["description"] = $"Destination {id}",
-        ["type"] = type,
-        ["destination"] = url,
-        ["active"] = active,
-        ["api_version"] = apiVersion,
-        ["traffic_source"] = traffic,
-        ["endpoint_secret_key"] = secret,
-        ["subscribed_events"] = new JsonArray((events ?? Mapped).Select(name => (JsonNode)new JsonObject { ["name"] = name }).ToArray()),
-    };
+        {
+            ["id"] = id,
+            ["description"] = $"Destination {id}",
+            ["type"] = type,
+            ["destination"] = url,
+            ["active"] = active,
+            ["api_version"] = apiVersion,
+            ["traffic_source"] = traffic,
+            ["endpoint_secret_key"] = secret,
+            ["subscribed_events"] = new JsonArray((events ?? Mapped).Select(name => (JsonNode)new JsonObject { ["name"] = name }).ToArray()),
+        };
 
     private static string Page(bool hasMore, params JsonObject[] destinations) => new JsonObject
     {

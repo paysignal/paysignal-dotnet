@@ -52,14 +52,14 @@ public class PaddleReconciliationCheckTests
 
     private static JsonObject Notification(
         string eventId, string status, DateTimeOffset? deliveredAt, string type = "transaction.completed", DateTimeOffset? occurredAt = null) => new()
-    {
-        ["id"] = $"ntf_{eventId}",
-        ["type"] = type,
-        ["status"] = status,
-        ["occurred_at"] = (occurredAt ?? deliveredAt ?? Now.AddHours(-1)).ToString("O"),
-        ["delivered_at"] = deliveredAt?.ToString("O"),
-        ["payload"] = new JsonObject { ["event_id"] = eventId, ["event_type"] = type },
-    };
+        {
+            ["id"] = $"ntf_{eventId}",
+            ["type"] = type,
+            ["status"] = status,
+            ["occurred_at"] = (occurredAt ?? deliveredAt ?? Now.AddHours(-1)).ToString("O"),
+            ["delivered_at"] = deliveredAt?.ToString("O"),
+            ["payload"] = new JsonObject { ["event_id"] = eventId, ["event_type"] = type },
+        };
 
     private static PaddleReconciliationCheck Check(RoutedPaddleHttp http, string secret = Secret) =>
         new(http, Options.Create(new PaddleOptions { ApiUrl = "https://sandbox-api.paddle.com", ApiKey = "pdl_sdbx_apikey", WebhookSecret = secret }),
