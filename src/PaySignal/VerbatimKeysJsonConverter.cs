@@ -9,7 +9,12 @@ namespace PaySignal;
 /// leaves them as written when it reads them back, so <see cref="Purchased.AppData"/>, which the spec returns to
 /// the app untouched, would come back from a queue with its keys changed for good.
 /// </summary>
-internal sealed class VerbatimKeysJsonConverter : JsonConverter<IReadOnlyDictionary<string, string>>
+/// <remarks>
+/// Public so an app's source-generated <see cref="JsonSerializerContext"/> can create it: the generator skips a
+/// converter it can't reach, with warning SYSLIB1220, and falls back to the default dictionary converter, which
+/// renames the keys again. An app doesn't use it directly.
+/// </remarks>
+public sealed class VerbatimKeysJsonConverter : JsonConverter<IReadOnlyDictionary<string, string>>
 {
     /// <inheritdoc />
     public override IReadOnlyDictionary<string, string> Read(

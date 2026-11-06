@@ -107,6 +107,17 @@ public class PaymentSignalJsonTests
     }
 
     [Fact]
+    public void an_apps_source_generated_serialiser_can_create_the_app_data_converter()
+    {
+        // The generator in an app's own assembly reaches only a public type with a public parameterless constructor.
+        // This project sees internals, so a source-generated context here would pass either way.
+        var converter = typeof(VerbatimKeysJsonConverter);
+
+        converter.IsPublic.Should().BeTrue("an app's JsonSerializerContext would otherwise skip it and rename appData's keys");
+        converter.GetConstructor(Type.EmptyTypes).Should().NotBeNull().And.Subject.IsPublic.Should().BeTrue();
+    }
+
+    [Fact]
     public void a_signal_written_with_its_kind_later_reads_back_only_when_the_reader_allows_it()
     {
         const string json = """{"provider":"paddle","signal":"Ended","refs":{}}""";
