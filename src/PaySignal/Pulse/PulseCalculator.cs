@@ -4,7 +4,7 @@ using PaySignal.Log;
 namespace PaySignal.Pulse;
 
 /// <summary>
-/// Builds the Pulse report from the delivery log: counts per day by outcome and signal, the time since
+/// Builds the Pulse report from the delivery log: counts per UTC day by outcome and signal, the time since
 /// the last delivery, and arrival lag. Reads only; nothing is stored.
 /// </summary>
 internal static class PulseCalculator
@@ -40,13 +40,36 @@ internal static class PulseCalculator
                 dayEntries.Where(e => e.Signal is not null).GroupBy(e => e.Signal!).ToDictionary(g => g.Key, g => g.Count())));
         }
 
+        return new PulseReport(lastDeliveryAt, WindowDays, days, LagOf(entries), truncated);
+    }
+
+    /// <summary>
+    /// Lag over each event's first attempt in the window. A retry after a handler failed, or a replay from the
+    /// provider's dashboard, arrives hours after the event happened; counted, it would read as hours of
+    /// delivery lag that never happened.
+    /// </summary>
+    private static PulseLag? LagOf(IReadOnlyList<WebhookLogEntry> entries)
+    {
         var lagSeconds = entries
             .Where(e => e.OccurredAt is not null)
-            .Select(e => (e.ReceivedAt - e.OccurredAt!.Value).TotalSeconds)
+            .GroupBy(e => (e.Provider, Event: e.EventId ?? e.Id))
+            .Select(attempts => attempts.MinBy(e => e.ReceivedAt)!)
+            .Select(first => (first.ReceivedAt - first.OccurredAt!.Value).TotalSeconds)
             .Where(seconds => seconds >= 0)
+            .Order()
             .ToList();
-        var lag = lagSeconds.Count > 0 ? new PulseLag(lagSeconds.Count, lagSeconds.Average(), lagSeconds.Max()) : null;
 
-        return new PulseReport(lastDeliveryAt, WindowDays, days, lag, truncated);
+        return lagSeconds.Count == 0
+            ? null
+            : new PulseLag(lagSeconds.Count, Percentile(lagSeconds, 0.5), Percentile(lagSeconds, 0.95));
+    }
+
+    /// <summary>The value below which <paramref name="fraction"/> of the sorted values fall, interpolated between neighbours.</summary>
+    internal static double Percentile(IReadOnlyList<double> sorted, double fraction)
+    {
+        var rank = fraction * (sorted.Count - 1);
+        var below = (int)Math.Floor(rank);
+        var above = Math.Min(below + 1, sorted.Count - 1);
+        return sorted[below] + ((rank - below) * (sorted[above] - sorted[below]));
     }
 }
