@@ -18,7 +18,7 @@ internal static class PaddleTestHost
 
     public static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
 
-    public static PaddleProvider Provider(FakePaddleHttp http, Action<PaddleOptions>? configure = null)
+    public static PaddleProvider Provider(IHttpClientFactory http, Action<PaddleOptions>? configure = null)
     {
         var options = new PaddleOptions { ApiKey = "key", WebhookSecret = WebhookSecret, CheckoutSigningKey = CheckoutSigningKey };
         configure?.Invoke(options);

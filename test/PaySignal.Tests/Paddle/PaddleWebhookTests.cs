@@ -1,4 +1,5 @@
 using FluentAssertions;
+using System.Net;
 using PaySignal.Paddle;
 using PaySignal.Tests.Paddle.TestSupport;
 
@@ -273,42 +274,248 @@ public class PaddleWebhookTests
 
     // ── Refunds and chargebacks ───────────────────────────────────────────────
 
-    private static string Adjustment(string action, string? type, string status, string? transactionId = "txn_1") =>
+    private static string Adjustment(
+        string action, string? type, string status, string? transactionId = "txn_1", string id = "adj_1", string? total = "32292") =>
         $$"""
         {
+          "event_id": "evt_adj",
           "event_type": "adjustment.updated",
+          "occurred_at": "2026-11-05T23:10:09.451942Z",
           "data": {
-            "id": "adj_1",
+            "id": "{{id}}",
             "action": "{{action}}",
             {{(type is null ? "" : $"\"type\": \"{type}\",")}}
             "status": "{{status}}",
             {{(transactionId is null ? "" : $"\"transaction_id\": \"{transactionId}\",")}}
+            {{(total is null ? "" : $"\"totals\": {{ \"total\": \"{total}\" }},")}}
             "subscription_id": "sub_1",
             "customer_id": "ctm_1"
           }
         }
         """;
 
-    [Fact]
-    public async Task an_approved_full_refund_raises_refunded()
-    {
-        var signal = await PaddleTestHost.SignalFor(Adjustment("refund", "full", "approved"));
+    // Paddle's reply to a read of txn_1 with its adjustments: what was paid, and the adjustments listed on it.
+    private static string RefundedTransaction(string grandTotal, params string[] adjustments) =>
+        $$"""
+        {
+          "data": {
+            "id": "txn_1",
+            "status": "completed",
+            "details": { "totals": { "grand_total": "{{grandTotal}}" } },
+            "adjustments": [{{string.Join(", ", adjustments)}}]
+          }
+        }
+        """;
 
-        signal.Should().BeOfType<Refunded>().Which.Refs.Should().Be(
-            new PaymentRefs("txn_1", "sub_1", "ctm_1", "adj_1"));
+    private static string Listed(string id, string action, string status, string total) =>
+        $$"""{ "id": "{{id}}", "action": "{{action}}", "type": "partial", "status": "{{status}}", "totals": { "total": "{{total}}" } }""";
+
+    private static async Task<WebhookOutcome> ReadWithTransaction(string body, FakePaddleHttp http)
+    {
+        var outcome = await PaddleTestHost.Provider(http).ReadWebhookAsync(PaddleTestHost.Signed(body), PaddleTestHost.Now);
+
+        outcome.IsRejected.Should().BeFalse("the webhook was signed with the configured secret");
+        return outcome;
     }
 
     [Fact]
-    public async Task a_refund_waits_for_paddle_to_approve_it()
+    public async Task an_approved_refund_marked_full_raises_refunded_without_reading_the_transaction()
+    {
+        var http = new FakePaddleHttp(HttpStatusCode.OK, "{}");
+
+        var outcome = await ReadWithTransaction(Adjustment("refund", "full", "approved"), http);
+
+        outcome.Signal.Should().BeOfType<Refunded>().Which.Refs.Should().Be(
+            new PaymentRefs("txn_1", "sub_1", "ctm_1", "adj_1"));
+        http.Requests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("full")]
+    [InlineData("partial")]
+    public async Task a_refund_waits_for_paddle_to_approve_it_and_reads_nothing_meanwhile(string type)
     {
         // Refunds are created pending approval, and Paddle can still reject one.
-        (await PaddleTestHost.SignalFor(Adjustment("refund", "full", "pending_approval"))).Should().BeNull();
+        var http = new FakePaddleHttp(HttpStatusCode.OK, "{}");
+
+        var outcome = await ReadWithTransaction(Adjustment("refund", type, "pending_approval"), http);
+
+        outcome.Signal.Should().BeNull();
+        http.Requests.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task a_partial_refund_raises_nothing()
+    public async Task an_approved_refund_marked_partial_reads_its_transaction_with_the_adjustments()
     {
-        (await PaddleTestHost.SignalFor(Adjustment("refund", "partial", "approved"))).Should().BeNull();
+        var http = new FakePaddleHttp(HttpStatusCode.OK, RefundedTransaction("32292"));
+
+        await ReadWithTransaction(Adjustment("refund", "partial", "approved"), http);
+
+        http.Only.Should().Be(new FakePaddleHttp.RecordedRequest(HttpMethod.Get, "/transactions/txn_1?include=adjustments", null));
+    }
+
+    [Fact]
+    public async Task a_refund_marked_partial_that_gives_back_what_was_paid_raises_refunded()
+    {
+        // What Paddle's dashboard makes of a full refund: the amount typed in is the whole transaction.
+        var http = new FakePaddleHttp(HttpStatusCode.OK, RefundedTransaction("32292"));
+
+        var outcome = await ReadWithTransaction(Adjustment("refund", "partial", "approved"), http);
+
+        outcome.Signal.Should().Be(new Refunded(
+            "paddle",
+            new PaymentRefs("txn_1", "sub_1", "ctm_1", "adj_1"),
+            "evt_adj",
+            DateTimeOffset.Parse("2026-11-05T23:10:09.451942Z")));
+    }
+
+    [Fact]
+    public async Task a_refund_naming_no_type_is_read_as_partial_paddles_default()
+    {
+        var http = new FakePaddleHttp(HttpStatusCode.OK, RefundedTransaction("32292"));
+
+        var outcome = await ReadWithTransaction(Adjustment("refund", type: null, "approved"), http);
+
+        outcome.Signal.Should().BeOfType<Refunded>();
+        http.Requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task an_approved_refund_of_part_of_a_transaction_raises_nothing()
+    {
+        var http = new FakePaddleHttp(HttpStatusCode.OK, RefundedTransaction("32292"));
+
+        var outcome = await ReadWithTransaction(Adjustment("refund", "partial", "approved", total: "10000"), http);
+
+        outcome.Signal.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task a_refund_of_part_says_so_with_no_amount()
+    {
+        var http = new FakePaddleHttp(HttpStatusCode.OK, RefundedTransaction("32292"));
+
+        var outcome = await ReadWithTransaction(Adjustment("refund", "partial", "approved", total: "10000"), http);
+
+        outcome.Detail.Should().Be(
+            "adjustment.updated evt_adj: refund adj_1 gives back part of transaction txn_1, "
+            + "and the approved refunds on it don't add up to what was paid.");
+        outcome.Detail.Should().NotContain("10000").And.NotContain("32292").And.NotContain("100.00");
+    }
+
+    [Fact]
+    public async Task a_later_refund_that_completes_the_payment_raises_refunded()
+    {
+        var http = new FakePaddleHttp(HttpStatusCode.OK, RefundedTransaction(
+            "32292",
+            Listed("adj_1", "refund", "approved", "10000"),
+            Listed("adj_2", "refund", "approved", "22292")));
+
+        var outcome = await ReadWithTransaction(Adjustment("refund", "partial", "approved", id: "adj_2", total: "22292"), http);
+
+        outcome.Signal.Should().BeOfType<Refunded>().Which.Refs.AdjustmentId.Should().Be("adj_2");
+    }
+
+    [Fact]
+    public async Task the_refund_delivered_counts_once_when_the_read_already_lists_it()
+    {
+        var http = new FakePaddleHttp(HttpStatusCode.OK, RefundedTransaction(
+            "20000",
+            Listed("adj_1", "refund", "approved", "10000")));
+
+        var outcome = await ReadWithTransaction(Adjustment("refund", "partial", "approved", total: "10000"), http);
+
+        outcome.Signal.Should().BeNull("10000 of 20000 is half, however many times the read lists it");
+    }
+
+    [Fact]
+    public async Task the_refund_delivered_counts_as_approved_when_the_read_still_shows_it_pending()
+    {
+        // The read can come before Paddle shows the approval the webhook delivered.
+        var http = new FakePaddleHttp(HttpStatusCode.OK, RefundedTransaction(
+            "32292",
+            Listed("adj_1", "refund", "pending_approval", "32292")));
+
+        var outcome = await ReadWithTransaction(Adjustment("refund", "partial", "approved"), http);
+
+        outcome.Signal.Should().BeOfType<Refunded>();
+    }
+
+    [Fact]
+    public async Task only_the_other_refunds_paddle_has_approved_count()
+    {
+        var http = new FakePaddleHttp(HttpStatusCode.OK, RefundedTransaction(
+            "32292",
+            Listed("adj_0", "refund", "pending_approval", "22292"),
+            Listed("adj_3", "refund", "rejected", "22292"),
+            Listed("adj_4", "chargeback", "approved", "22292"),
+            Listed("adj_5", "credit", "approved", "22292")));
+
+        var outcome = await ReadWithTransaction(Adjustment("refund", "partial", "approved", total: "10000"), http);
+
+        outcome.Signal.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task a_refunded_transaction_paddle_does_not_find_is_acknowledged_with_its_reason()
+    {
+        // As for the demo ids of an event Paddle's simulator sends: sending it again would find nothing again.
+        var http = new FakePaddleHttp(HttpStatusCode.NotFound, """{"error":{"type":"request_error","code":"not_found"}}""");
+
+        var outcome = await ReadWithTransaction(Adjustment("refund", "partial", "approved"), http);
+
+        outcome.Signal.Should().BeNull();
+        outcome.Detail.Should().Be(
+            "adjustment.updated evt_adj: Paddle has no transaction txn_1 to read, as for a simulated event's demo ids, "
+            + "so whether refund adj_1 gives back all of it can't be told. Sending it again would change nothing.");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    public async Task a_read_paddle_refuses_fails_the_delivery_so_paddle_sends_it_again(HttpStatusCode status)
+    {
+        var http = new FakePaddleHttp(status, """{"error":{"type":"api_error"}}""");
+
+        var read = () => PaddleTestHost.Provider(http)
+            .ReadWebhookAsync(PaddleTestHost.Signed(Adjustment("refund", "partial", "approved")), PaddleTestHost.Now);
+
+        (await read.Should().ThrowAsync<PaySignalException>())
+            .Which.Message.Should().Contain("read transaction txn_1, to see whether refund adj_1 gives back all of it");
+    }
+
+    [Fact]
+    public async Task a_read_the_key_may_not_make_names_the_permission()
+    {
+        var http = new FakePaddleHttp(HttpStatusCode.Forbidden, """{"error":{"type":"request_error","code":"forbidden"}}""");
+
+        var read = () => PaddleTestHost.Provider(http)
+            .ReadWebhookAsync(PaddleTestHost.Signed(Adjustment("refund", "partial", "approved")), PaddleTestHost.Now);
+
+        (await read.Should().ThrowAsync<PaySignalException>()).Which.Message.Should().Contain("(transaction.read)");
+    }
+
+    [Fact]
+    public async Task a_read_that_names_no_grand_total_fails_the_delivery()
+    {
+        var http = new FakePaddleHttp(HttpStatusCode.OK, """{"data":{"id":"txn_1","adjustments":[]}}""");
+
+        var read = () => PaddleTestHost.Provider(http)
+            .ReadWebhookAsync(PaddleTestHost.Signed(Adjustment("refund", "partial", "approved")), PaddleTestHost.Now);
+
+        (await read.Should().ThrowAsync<PaySignalException>()).Which.Message.Should().EndWith("names no grand total.");
+    }
+
+    [Fact]
+    public async Task an_approved_refund_with_no_total_raises_nothing_and_reads_nothing()
+    {
+        var http = new FakePaddleHttp(HttpStatusCode.OK, RefundedTransaction("32292"));
+
+        var outcome = await ReadWithTransaction(Adjustment("refund", "partial", "approved", total: null), http);
+
+        outcome.Signal.Should().BeNull();
+        http.Requests.Should().BeEmpty();
     }
 
     [Fact]
@@ -472,8 +679,8 @@ public class PaddleWebhookTests
     public async Task an_adjustment_that_is_not_final_names_its_status_action_and_type()
     {
         (await DetailOfIgnored(Adjustment("refund", "full", "pending_approval"))).Should().Be(
-            "adjustment.updated (no event_id): it is not an approved full refund, chargeback or chargeback reversal, "
-            + "or it lacks an id (status pending_approval, action refund, type full).");
+            "adjustment.updated evt_adj: it is not an approved refund, chargeback or chargeback reversal, "
+            + "or it lacks an id or a total (status pending_approval, action refund, type full).");
     }
 
     [Fact]

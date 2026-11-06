@@ -33,7 +33,13 @@ public sealed class PaddleProvider : IPaymentProvider
     public string Name => ProviderName;
 
     /// <inheritdoc />
-    public Task<WebhookOutcome> ReadWebhookAsync(
+    /// <remarks>
+    /// An approved refund Paddle doesn't mark <c>full</c> reads its transaction (<c>transaction.read</c>), to see
+    /// whether the refunds on it add up to what was paid. A read Paddle refuses, or doesn't answer, throws, so the
+    /// delivery fails and Paddle sends it again.
+    /// </remarks>
+    /// <exception cref="PaySignalException">Paddle refused the read of a refunded transaction, or its reply can't be used.</exception>
+    public async Task<WebhookOutcome> ReadWebhookAsync(
         WebhookRequest request, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -47,27 +53,27 @@ public sealed class PaddleProvider : IPaymentProvider
             tolerance);
 
         if (check != SignatureCheck.Valid)
-            return Task.FromResult(Reject(check, tolerance));
+            return Reject(check, tolerance);
 
+        JsonDocument document;
         try
         {
-            using var document = JsonDocument.Parse(request.Body);
-            var root = document.RootElement;
-
-            var signal = PaddleEvents.Read(root, _options.CheckoutSigningKey);
-            var outcome = signal is null
-                ? WebhookOutcome.Ignored(PaddleEvents.WhyIgnored(root, _options.CheckoutSigningKey))
-                : WebhookOutcome.Accepted(signal);
-
-            // Named for an ignored event too: it is the one a person most needs to find by id.
-            return Task.FromResult(outcome.WithEvent(
-                root.TextOf("event_id"), root.TextOf("event_type"), root.TimeOf("occurred_at")));
+            document = JsonDocument.Parse(request.Body);
         }
         catch (JsonException)
         {
             // Signed by Paddle but not JSON: nothing in it can be acted on, and a redelivery would
             // be the same bytes, so acknowledge it rather than have Paddle retry it for days.
-            return Task.FromResult(WebhookOutcome.Ignored("the body is signed but is not JSON, so nothing in it can be acted on."));
+            return WebhookOutcome.Ignored("the body is signed but is not JSON, so nothing in it can be acted on.");
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            var outcome = await OutcomeOfAsync(root, cancellationToken).ConfigureAwait(false);
+
+            // Named for an ignored event too: it is the one a person most needs to find by id.
+            return outcome.WithEvent(root.TextOf("event_id"), root.TextOf("event_type"), root.TimeOf("occurred_at"));
         }
     }
 
@@ -191,6 +197,43 @@ public sealed class PaddleProvider : IPaymentProvider
                 "subscription.write",
                 cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    private async Task<WebhookOutcome> OutcomeOfAsync(JsonElement root, CancellationToken cancellationToken)
+    {
+        if (PaddleEvents.Read(root, _options.CheckoutSigningKey) is { } signal)
+            return WebhookOutcome.Accepted(signal);
+
+        if (PaddleEvents.PartialRefundOf(root) is { } refund)
+            return await OutcomeOfPartialRefundAsync(root, refund, cancellationToken).ConfigureAwait(false);
+
+        return WebhookOutcome.Ignored(PaddleEvents.WhyIgnored(root, _options.CheckoutSigningKey));
+    }
+
+    // The dashboard marks a refund partial even when it gives back the whole payment, and a payment can be given
+    // back in several refunds, so the transaction's total and its other refunds decide.
+    private async Task<WebhookOutcome> OutcomeOfPartialRefundAsync(
+        JsonElement root, PartialRefund refund, CancellationToken cancellationToken)
+    {
+        var operation = $"read transaction {refund.TransactionId}, to see whether refund {refund.AdjustmentId} gives back all of it";
+        var transaction = await _api
+            .FindAsync(
+                $"/transactions/{Uri.EscapeDataString(refund.TransactionId)}?include=adjustments",
+                operation,
+                "transaction.read",
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        // Sent again, it would find nothing again, so it is acknowledged rather than failed.
+        if (transaction is not { } found)
+            return WebhookOutcome.Ignored(PaddleEvents.WhyTransactionNotFound(root, refund));
+
+        return PaddleEvents.RefundsAddUp(found, refund) switch
+        {
+            true => WebhookOutcome.Accepted(refund.Signal),
+            false => WebhookOutcome.Ignored(PaddleEvents.WhyPartOfPayment(root, refund)),
+            null => throw new PaySignalException($"Paddle's reply to {operation} names no grand total."),
+        };
     }
 
     private static JsonObject CustomDataOf(CheckoutRequest request, string signingKey)

@@ -19,7 +19,8 @@ public interface IPaymentProvider
 
     /// <summary>
     /// Verifies a webhook and turns the event into at most one signal. Async because a provider may
-    /// need to call its own API to fill in ids the event leaves out.
+    /// need to call its own API for what the event leaves out, such as how much of a payment its
+    /// refunds give back.
     /// </summary>
     /// <param name="request">The delivery as received.</param>
     /// <param name="now">The current time, for the signature's timestamp check.</param>
