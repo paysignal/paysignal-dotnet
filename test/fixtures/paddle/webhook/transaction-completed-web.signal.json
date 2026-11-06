@@ -1,0 +1,20 @@
+{
+    "signal": "Purchased",
+    "provider": "paddle",
+    "subject": "scrub-subject-fb34546a03fa",
+    "plan": "enterprise",
+    "appData": {
+        "account_id": "00000000-0000-4000-8000-08cb0371d9c6",
+        "product_id": "lpdf",
+        "context_name": "Forged by hand"
+    },
+    "termEndsAt": "2027-11-05T22:27:34.190063Z",
+    "refs": {
+        "transactionId": "txn_01m6px579vgx7nnbhz1q884eev",
+        "subscriptionId": "sub_01m6px65d1ddjx8twyscxwwhg8",
+        "customerId": "ctm_01scrub6ff868517abeef4939c",
+        "adjustmentId": null
+    },
+    "eventId": "evt_01m6px66akqw75wpc7q6qc003b",
+    "occurredAt": "2026-11-05T22:27:35.379636Z"
+}

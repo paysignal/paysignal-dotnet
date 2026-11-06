@@ -1,0 +1,57 @@
+{
+    "event_id": "ntfsimevt_01m6q6v1d1bjh67fy1rfe301jd",
+    "event_type": "adjustment.created",
+    "occurred_at": "2026-11-06T01:16:15.649876Z",
+    "notification_id": "ntfsimntf_01m6q6v1f53ha0ww8r0618evtc",
+    "data": {
+        "id": "adj_01hvgf2s84dr6reszzg29zbvcm",
+        "type": "full",
+        "items": [
+            {
+                "id": "adjitm_01hvgf2s84dr6reszzg2gx70gj",
+                "type": "partial",
+                "amount": "100",
+                "totals": {
+                    "tax": "8",
+                    "total": "100",
+                    "subtotal": "92"
+                },
+                "item_id": "txnitm_01hvcc94b7qgz60qmrqmbm19zw",
+                "proration": null
+            }
+        ],
+        "action": "chargeback",
+        "reason": "error",
+        "status": "approved",
+        "totals": {
+            "fee": "5",
+            "tax": "8",
+            "total": "100",
+            "earnings": "87",
+            "subtotal": "92",
+            "retained_fee": "5",
+            "currency_code": "USD"
+        },
+        "created_at": "2024-04-15T08:48:20.239695Z",
+        "updated_at": "2024-04-15T08:48:20.239695Z",
+        "customer_id": "ctm_01scrub6ff868517abeef4939c",
+        "currency_code": "USD",
+        "payout_totals": {
+            "fee": "5",
+            "tax": "8",
+            "total": "100",
+            "earnings": "87",
+            "subtotal": "92",
+            "retained_fee": "5",
+            "currency_code": "USD",
+            "chargeback_fee": {
+                "amount": "0",
+                "original": null
+            }
+        },
+        "tax_rates_used": null,
+        "transaction_id": "txn_01m6pwkxz4hv5a873wdsdb5j3n",
+        "subscription_id": "sub_01m6pwn4gza4r30f330zsfe54z",
+        "credit_applied_to_balance": null
+    }
+}

@@ -1,0 +1,63 @@
+# Recorded provider payloads
+
+Real payloads, recorded in each provider's sandbox and scrubbed, each beside the outcome a PaySignal SDK
+gives for it. They are language-neutral: an SDK in any language reads the same files and must give the same
+outcomes. Hand-written payloads can only check the fields their author knew of; these check that an SDK reads
+what the provider actually sends.
+
+The outcomes are what the SDKs do today. When a change to the spec changes what an event raises, the outcome
+file beside it changes in the same pull request.
+
+## Layout
+
+```
+fixtures/
+└── paddle/
+    ├── README.md                       ← each case: what it is, how it was made, what it raises
+    ├── webhook/
+    │   ├── <case>.json                 ← the webhook body, as the provider delivered it
+    │   └── <case>.signal.json          ← the signal it raises, or "ignored"
+    └── api/
+        ├── <case>.json                 ← the provider's reply to an API read
+        └── <case>.lookup.json          ← what the SDK's purchase lookup returns for it
+```
+
+- **`.signal.json`** is a `Signal` as `openapi.yaml` names it (`signal`, `provider`, `refs`, `eventId`,
+  `occurredAt`, and each signal's own fields), or the JSON string `"ignored"` for a webhook that raises
+  nothing. Every `refs` field is written out, `null` when absent. Times compare by instant, so
+  `2026-11-05T22:18:17.421625Z` and `2026-11-05T22:18:17.4216250Z` are the same.
+- **`.lookup.json`** is `{ "completed": …, "purchased": … }`: whether the provider has taken payment, and the
+  `Purchased` signal read from the transaction (with `eventId` and `occurredAt` null, since nothing was
+  delivered), or `null` for a transaction that did not come from one of the app's checkouts.
+- A case name starting with `simulated-` was sent by the provider's webhook simulator, for an event its sandbox
+  can't make. The provider's README says how each was made.
+
+## Scrubbing
+
+The payloads are scrubbed before they are committed, by `scripts/scrub-fixtures.mjs`, which writes them here
+from the raw files:
+
+```
+node scripts/scrub-fixtures.mjs paddle <folder of raw payloads>
+```
+
+It replaces each value that points at a person with a made-up value derived from it, so the same real id gets
+the same made-up id in every file and the payloads still agree with each other:
+
+| What | Becomes |
+|---|---|
+| The buyer's ids: customer, address, business, saved payment method (Paddle `ctm_`, `add_`, `biz_`, `paymtd_`) and the processor's ids for the card | An id of the same form containing `scrub`, such as `ctm_01scrub…` or `00000000-0000-4000-8000-…` |
+| The card: holder's name, last four digits, expiry | `scrubbed`, `0000`, 12/2030 |
+| An address or an email address | `scrubbed`, `00000`, `buyer@example.com` |
+| The app's `custom_data`: the `subject`, and any value shaped like an id | `scrub-subject-…`, or an id of the same form. Words, such as the plan, are kept |
+| URLs | `https://checkout.example.com/?_ptxn=<transaction>` for a checkout link, `https://example.com/scrubbed` for any other |
+
+Ids of the payment itself (transactions, subscriptions, adjustments, events, prices, products) are kept: they
+name nobody. `node run.mjs spec fixtures` checks that no fixture still holds a real id, an email address, a
+card number or an outside URL; `node run.mjs all test` runs it.
+
+## The .NET copy
+
+`paysignal-dotnet`'s tests read a frozen copy of this folder, in its `test/fixtures`, so its CI needs no access
+to this repo. After changing a fixture here, run `node run.mjs dotnet fixtures` and commit the copy there.
+`node run.mjs spec fixtures` fails while the copy differs.

@@ -352,6 +352,13 @@ build. Each test uses a table of its own and drops it afterwards.
 The admin page is a frozen copy of `@paysignal/ui`'s admin bundle in `src/PaySignal/Admin/wwwroot`; run
 `npm run build:admin` there to refresh it.
 
+`test/fixtures` holds real provider payloads, recorded in the sandbox and scrubbed, each beside the signal
+it raises (`PaddleFixtureTests`). It is a frozen copy of `spec/fixtures` in `paysignal/paysignal`, which
+says what each fixture is and how it was made, so CI here needs no access to that repo. Don't edit the copy:
+change the fixtures there, then run `node run.mjs dotnet fixtures` from that repo's folder, which replaces
+the copy, and commit it here. Do that whenever `spec/fixtures` changes; `node run.mjs spec fixtures` there
+fails while the copy differs.
+
 The version is set in `src/PaySignal/PaySignal.csproj`, and `PaySignal.DynamoDb` keeps in step with it. It
 is `0.x`: the interface has been drawn from one provider and is not settled. Not published yet.
 

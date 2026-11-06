@@ -1,0 +1,12 @@
+{
+    "signal": "ChargebackReversed",
+    "provider": "paddle",
+    "refs": {
+        "transactionId": "txn_01m6pwkxz4hv5a873wdsdb5j3n",
+        "subscriptionId": "sub_01m6pwn4gza4r30f330zsfe54z",
+        "customerId": "ctm_01scrub6ff868517abeef4939c",
+        "adjustmentId": "adj_01hvgf2s84dr6reszzg29zbvca"
+    },
+    "eventId": "ntfsimevt_01m6q77hjkstc2y23h43gftp0k",
+    "occurredAt": "2026-11-06T01:23:05.427426Z"
+}

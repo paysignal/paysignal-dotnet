@@ -1,0 +1,12 @@
+{
+    "signal": "Ended",
+    "provider": "paddle",
+    "refs": {
+        "transactionId": null,
+        "subscriptionId": "sub_01m6px65d1ddjx8twyscxwwhg8",
+        "customerId": "ctm_01scrub6ff868517abeef4939c",
+        "adjustmentId": null
+    },
+    "eventId": "evt_01m6pzqy1cg5j0nxdyhhc5crjv",
+    "occurredAt": "2026-11-05T23:12:13.868664Z"
+}
