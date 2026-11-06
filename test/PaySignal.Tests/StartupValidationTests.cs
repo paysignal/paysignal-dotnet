@@ -37,7 +37,7 @@ public class StartupValidationTests
         var start = () => StartAsync(new KeyValuePair<string, string?>("PaySignal:Paddle:WebhookToleranceSeconds", tolerance));
 
         (await start.Should().ThrowAsync<OptionsValidationException>()).Which.Message.Should().Be(
-            $"Paddle's WebhookToleranceSeconds is {tolerance}, but must be above 0: every webhook would be rejected as stale.");
+            $"Paddle's WebhookToleranceSeconds is {tolerance}, but must be above 0: nearly every webhook would be rejected as stale.");
     }
 
     [Theory]

@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 namespace PaySignal.Paddle;
 
 /// <summary>
-/// Checks the settings that would otherwise fail only once used: a tolerance that rejects every webhook as
+/// Checks the settings that would otherwise fail only once used: a tolerance that rejects nearly every webhook as
 /// stale, and an API address the client can't call. Run at startup, so the app doesn't start with them.
 /// </summary>
 internal sealed class PaddleOptionsValidator : IValidateOptions<PaddleOptions>
@@ -16,7 +16,7 @@ internal sealed class PaddleOptionsValidator : IValidateOptions<PaddleOptions>
         {
             failures.Add(
                 $"Paddle's WebhookToleranceSeconds is {options.WebhookToleranceSeconds}, but must be above 0: "
-                + "every webhook would be rejected as stale.");
+                + "nearly every webhook would be rejected as stale.");
         }
 
         // Blank falls back to the live API; anything else is used as it is.

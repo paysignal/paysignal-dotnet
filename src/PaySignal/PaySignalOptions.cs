@@ -16,9 +16,10 @@ public sealed class PaySignalOptions
     public string? Provider { get; set; }
 
     /// <summary>
-    /// The largest webhook body the route reads, in bytes. A larger one is answered 413, read no further than
-    /// the limit and never verified: the route is anonymous, so without a limit anyone could have it read any
-    /// size before the signature shows they are not the provider. A provider's event is a few KB.
+    /// The largest webhook body the route reads, in bytes. A larger one is answered 413 and never verified:
+    /// reading stops as soon as it passes the limit, or never starts when its <c>Content-Length</c> is already
+    /// over it. The route is anonymous, so without a limit anyone could have it read any size before the
+    /// signature shows they are not the provider. A provider's event is a few KB.
     /// </summary>
     public int MaxWebhookBodyBytes { get; set; } = DefaultMaxWebhookBodyBytes;
 }

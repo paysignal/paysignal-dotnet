@@ -75,7 +75,9 @@ subscription (a card change, a proration, a one-off charge), which carry that su
 `GetPurchaseAsync` takes the same check.
 
 **A handler that throws makes the webhook answer non-2xx, so the provider redelivers the event and every
-handler for it runs again.** Set state from the signal rather than incrementing it, and queue slow work.
+handler for it runs again.** Set state from the signal rather than incrementing it, and queue slow work. A
+handler's own timeout, such as an `HttpClient` call that runs out of time, is a failure like any other, and the
+handlers after it still run. Only the request being cancelled, as when the provider hangs up, stops them.
 
 **`RenewalChanged` says whether a subscription will renew, as it stands now.** `WillRenew` is true only while
 the subscription is `active` or `trialing` with no cancel or pause scheduled. It is false once renewal is
@@ -121,6 +123,22 @@ that second.
 `Provider` is needed only once more than one is registered. `ApiUrl` is `https://sandbox-api.paddle.com`
 for the sandbox. `AddPaddle(section)` reads the settings from another section for an app that already keeps
 them elsewhere.
+
+Two settings are left out above, since their defaults suit most apps:
+
+| Setting | Default | |
+|---|---|---|
+| `PaySignal:MaxWebhookBodyBytes` | `262144` (256 KB) | The largest webhook body the route reads. A larger one is answered 413 and never verified: reading stops as soon as it passes the limit, or never starts when its `Content-Length` is already over it. The route is anonymous, and a provider's event is a few KB. |
+| `PaySignal:Paddle:WebhookToleranceSeconds` | `5` | How far a webhook's signed timestamp may sit from now, either way. It is what stops a captured delivery being replayed. |
+
+The app refuses to start, with an `OptionsValidationException` naming the setting, when `MaxWebhookBodyBytes` or
+`WebhookToleranceSeconds` is not above 0, or `ApiUrl` is neither blank (the live API) nor an absolute http or
+https address. Each would otherwise fail only once used: nearly every webhook rejected as stale, or the first call to
+Paddle throwing.
+
+Calls to Paddle ask for version 1 of its API (`Paddle-Version: 1`), the version of the webhook payloads too,
+so the account's default version can't change what PaySignal reads. A call gives up after 10 seconds, since the
+app's checkout endpoint, and the buyer at the button, wait on it.
 
 `CheckoutSigningKey` is a secret of the app's own, kept on the server and the same on every instance: a long
 random value, such as the output of `openssl rand -base64 32`. Without it `CreateCheckoutAsync` refuses to run,
@@ -235,8 +253,18 @@ Ids and codes only, as in the log lines: never the body, a signature, an email o
 failure is kept as its exception's type, never its message. A rejected delivery keeps no event id, since
 its body is unverified and is not read.
 
+A delivery that fails outside the handlers is kept as `handler-failed` too: when reading the event throws, an
+app's own dispatcher throws, or the request is cancelled while the handlers run. Its detail names the
+exception's type, never its message, and the entry keeps what was read before it: the event, the signal, the
+payment's ids and any links. The exception then goes on to the host, which answers 500, and the provider
+redelivers.
+
 A failed log write is logged as an error and never changes the webhook's answer: the provider must not
-redeliver an event because the log failed.
+redeliver an event because the log failed. The write is made before the answer, not after it, since a host that
+freezes once the response is sent, such as AWS Lambda, would lose it. So it gets 2 seconds, well inside the
+time the provider waits for the answer, and is given up after that.
+
+A body over `MaxWebhookBodyBytes` leaves no entry: it is refused before it is read.
 
 **The DynamoDB table** is the app's to create, in its own infrastructure: a running service should not
 hold `dynamodb:CreateTable`. One table, no secondary indexes:
@@ -315,7 +343,8 @@ Four things are flagged:
   or never reached this app, which is the actual incident that started this feature;
 - a delivery that arrived and was rejected, straight from the log (a bad secret or a stale timestamp,
   most often);
-- a delivery that arrived and raised a signal, but a handler failed, also straight from the log.
+- a delivery that arrived and raised a signal, but a handler failed, also straight from the log; and one that
+  failed outside the handlers, with the entry's detail.
 
 An event or a notification within the last five minutes is not flagged yet — ordinary delivery lag, not a
 mismatch. When more than one destination signs with this app's secret, or none does, reconciliation cannot
@@ -356,10 +385,14 @@ from the log alone. It logs ids and codes: never the body, a signature, an email
 | Information | `paddle webhook accepted, no signal raised: transaction.completed evt_… : why` | The event verified but raises nothing: not an event PaySignal maps, missing what its signal needs, or a transaction that is not a signed checkout of the app's (its origin, which it names, is not `web` or `api`; its `custom_data` carries no `signature`, or one that does not verify; or `CheckoutSigningKey` is not set). The line names the event and says which. |
 | Information | `paddle Purchased evt_… txn=… sub=…: MyHandler applied.` | A handler ran without throwing. One line per handler. |
 | Information | `paddle Purchased evt_… txn=… sub=…: no handler is registered for it.` | A signal was raised and the app registered nothing for it. |
-| Error | `paddle Purchased evt_… txn=… sub=…: MyHandler failed.`, with the exception | A handler threw. The webhook answers 500 and Paddle redelivers. |
+| Error | `paddle Purchased evt_… txn=… sub=…: MyHandler failed.`, with the exception | A handler threw, a timeout of its own included. The handlers after it still run. The webhook answers 500 and Paddle redelivers. |
+| Error | `paddle webhook evt_… failed: HttpRequestException was thrown while the delivery was read or dispatched, so the provider will deliver it again.`, with the exception | Reading the event or an app's own dispatcher threw. The delivery is logged as `handler-failed`, and the exception goes on to the host, which answers 500. With no event read yet, there is no `evt_…`. |
+| Warning | `paddle webhook evt_… failed: The request was cancelled before the delivery finished, so the provider will deliver it again.`, with the exception | The request was cancelled while the handlers ran, as when the provider hangs up. The handlers after it don't run. The delivery is logged as `handler-failed`. |
 | Warning | `Rejected paddle webhook (Mismatch): …` | Verification failed. The reason is `SecretNotConfigured`, `NoSignature`, `Malformed`, `Stale` or `Mismatch`. |
 | Warning | `Webhook addressed to stripe, which is not a registered provider.` | The route named a provider that is not registered. |
+| Warning | `Refused a paddle webhook larger than MaxWebhookBodyBytes (262144 bytes), unread and unverified.` | The body was over the limit. The route answers 413, and the delivery log has no entry for it. |
 | Error | `Could not write the paddle delivery of evt_… to the delivery log. The webhook's answer is unchanged.`, with the exception | The delivery log's store failed. Only with the admin area's log on. |
+| Error | `Gave up writing the paddle delivery of evt_… to the delivery log after 2 seconds. The webhook's answer is unchanged.`, with the exception | The delivery log's store took longer than 2 seconds. Only with the admin area's log on. |
 | Warning | `A handler linked more than 10 records to one delivery; license L-… is left out of the delivery log.` | A handler called `IWebhookDelivery.Link` past the cap. |
 
 `evt_…` is Paddle's event id, the one in its notification log, so a line here matches a delivery there. A
@@ -368,9 +401,10 @@ reason is what the first line prints.
 
 The calls the app makes to the provider are not logged: a refusal throws `PaySignalException`, and the app
 decides where that goes. Its message names the host called (`sandbox-api.paddle.com` or `api.paddle.com`),
-Paddle's status and its reply. On a 403 it names the permission the call needed. On a 401 or 403 it also says when the key and the host are
+Paddle's status and its reply, cut at 2 KB. On a 403 it names the permission the call needed. On a 401 or 403 it also says when the key and the host are
 for different environments (a `pdl_sdbx_` key against the live API, or a live key against the sandbox), which Paddle
-reports as the same refusal as a key without the permission. It never repeats the key.
+reports as the same refusal as a key without the permission. It never repeats the key. A call Paddle doesn't answer
+within 10 seconds throws `HttpClient`'s `TaskCanceledException` instead.
 
 ## Build
 
