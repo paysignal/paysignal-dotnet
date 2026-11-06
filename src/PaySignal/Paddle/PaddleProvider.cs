@@ -54,9 +54,9 @@ public sealed class PaddleProvider : IPaymentProvider
             using var document = JsonDocument.Parse(request.Body);
             var root = document.RootElement;
 
-            var signal = PaddleEvents.Read(root);
+            var signal = PaddleEvents.Read(root, _options.CheckoutSigningKey);
             var outcome = signal is null
-                ? WebhookOutcome.Ignored(PaddleEvents.WhyIgnored(root))
+                ? WebhookOutcome.Ignored(PaddleEvents.WhyIgnored(root, _options.CheckoutSigningKey))
                 : WebhookOutcome.Accepted(signal);
 
             // Named for an ignored event too: it is the one a person most needs to find by id.
@@ -72,6 +72,10 @@ public sealed class PaddleProvider : IPaymentProvider
     }
 
     /// <inheritdoc />
+    /// <exception cref="PaySignalException">
+    /// <see cref="PaddleOptions.CheckoutSigningKey"/> is not set, so the purchase could never be verified;
+    /// or Paddle is not configured or refused the call.
+    /// </exception>
     public async Task<CheckoutSession> CreateCheckoutAsync(
         CheckoutRequest request, CancellationToken cancellationToken = default)
     {
@@ -80,10 +84,19 @@ public sealed class PaddleProvider : IPaymentProvider
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Subject);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Plan);
 
+        // Refused before Paddle is asked: an unsigned checkout could be paid, and its purchase would then
+        // raise nothing.
+        if (string.IsNullOrWhiteSpace(_options.CheckoutSigningKey))
+        {
+            throw new PaySignalException(
+                "Paddle is not configured: the CheckoutSigningKey setting is empty, so it cannot sign a checkout, "
+                + "and the purchase could never be verified.");
+        }
+
         var body = new JsonObject
         {
             ["items"] = new JsonArray(new JsonObject { ["price_id"] = request.PriceId, ["quantity"] = 1 }),
-            ["custom_data"] = CustomDataOf(request),
+            ["custom_data"] = CustomDataOf(request, _options.CheckoutSigningKey),
         };
 
         if (CheckoutOf(request) is { } checkout)
@@ -146,7 +159,7 @@ public sealed class PaddleProvider : IPaymentProvider
                 cancellationToken)
             .ConfigureAwait(false);
 
-        PaddleEvents.TryReadPurchase(data, eventId: null, occurredAt: null, out var purchase);
+        PaddleEvents.TryReadPurchase(data, _options.CheckoutSigningKey, eventId: null, occurredAt: null, out var purchase, out _);
         return new PurchaseLookup(data.TextOf("status") == "completed", purchase);
     }
 
@@ -178,26 +191,29 @@ public sealed class PaddleProvider : IPaymentProvider
             .ConfigureAwait(false);
     }
 
-    private static JsonObject CustomDataOf(CheckoutRequest request)
+    private static JsonObject CustomDataOf(CheckoutRequest request, string signingKey)
     {
+        var appData = request.AppData ?? new Dictionary<string, string>();
         var customData = new JsonObject
         {
             [PaddleEvents.SubjectKey] = request.Subject,
             [PaddleEvents.PlanKey] = request.Plan,
         };
 
-        foreach (var (key, value) in request.AppData ?? new Dictionary<string, string>())
+        foreach (var (key, value) in appData)
         {
-            if (key is PaddleEvents.SubjectKey or PaddleEvents.PlanKey)
+            if (PaddleEvents.ReservedKeys.Contains(key, StringComparer.Ordinal))
             {
                 throw new ArgumentException(
-                    $"The app data key '{key}' is reserved: PaySignal stamps it from the request.",
+                    $"The app data key '{key}' is reserved: PaySignal stamps it itself.",
                     nameof(request));
             }
 
             customData[key] = value;
         }
 
+        customData[PaddleEvents.SignatureKey] =
+            CheckoutSignature.Sign(signingKey, request.PriceId, request.Subject, request.Plan, appData);
         return customData;
     }
 

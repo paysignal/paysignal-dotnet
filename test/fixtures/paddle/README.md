@@ -9,17 +9,20 @@ simulator's record of what it sent. The reads are the replies to `GET /transacti
   un-cancelled, given a new card, refunded from the dashboard, moved to another price and paused
 - `sub_01m6px65d1ddjx8twyscxwwhg8`, bought from a checkout opened in the browser, then cancelled at once
 
-"Raises" is what the SDKs do today; it is in the `.signal.json` or `.lookup.json` beside each payload.
+"Raises" is what the SDKs do today; it is in the `.signal.json` or `.lookup.json` beside each payload. A
+transaction raises `Purchased` only when its origin is a checkout's (`web` or `api`) and its custom data carries the
+signature the SDK stamps on a checkout, for a price it bought. Every transaction here was made before checkouts were
+signed, so none raises one as recorded. The SDK's tests sign them the way a checkout is signed now, to check the rest.
 
 ## Webhooks
 
 | Case | Event | How it was made | Raises |
 |---|---|---|---|
-| `transaction-completed-api` | `transaction.completed`, origin `api` | A checkout the app created through the API, paid in Paddle's overlay with a test card | `Purchased` |
-| `transaction-completed-web` | `transaction.completed`, origin `web` | A checkout opened from Paddle.js in the browser, with the page's client token and the custom data set in the browser (plan `enterprise`, for the price the other checkout bought as `professional`) | `Purchased` |
+| `transaction-completed-api` | `transaction.completed`, origin `api` | A checkout the app created through the API, paid in Paddle's overlay with a test card. Made before checkouts were signed, so its custom data carries no `signature` | nothing |
+| `transaction-completed-web` | `transaction.completed`, origin `web` | A checkout opened from Paddle.js in the browser, with the page's client token and the custom data set in the browser (plan `enterprise`, for the price the other checkout bought as `professional`) | nothing: no `signature` |
 | `transaction-completed-subscription-recurring` | `transaction.completed`, origin `subscription_recurring` | The renewal charge, after the subscription's next billing date was moved forward through the API | `Renewed` |
-| `transaction-completed-subscription-payment-method-change` | `transaction.completed`, origin `subscription_payment_method_change` | A card change in Paddle's customer portal: a transaction of zero that carries the subscription's custom data | `Purchased` |
-| `transaction-completed-subscription-update` | `transaction.completed`, origin `subscription_update` | A change to another price through the API, prorated and charged at once. It carries the subscription's custom data, with the plan it was bought as | `Purchased` |
+| `transaction-completed-subscription-payment-method-change` | `transaction.completed`, origin `subscription_payment_method_change` | A card change in Paddle's customer portal: a transaction of zero that carries the subscription's custom data | nothing: not a checkout's origin |
+| `transaction-completed-subscription-update` | `transaction.completed`, origin `subscription_update` | A change to another price through the API, prorated and charged at once. It carries the subscription's custom data, with the plan it was bought as | nothing: not a checkout's origin |
 | `subscription-updated-renewing` | `subscription.updated`, status `active`, no `scheduled_change` | A scheduled cancellation withdrawn in the customer portal | `RenewalChanged`, renewing |
 | `subscription-updated-cancel-scheduled` | `subscription.updated`, status `active`, `scheduled_change` `cancel` | Cancel at the end of the period, in the customer portal | `RenewalChanged`, not renewing |
 | `subscription-updated-canceled` | `subscription.updated`, status `canceled`, no `scheduled_change` | Cancelled at once from Paddle's dashboard. Paddle sends it at the same instant as `subscription.canceled` | `RenewalChanged`, renewing |
@@ -37,5 +40,5 @@ items, which don't match the purchase they name.
 
 | Case | Transaction | Returns |
 |---|---|---|
-| `get-transaction-paid` | The `subscription_update` transaction above, read while `paid`: Paddle has taken payment, and `completed` follows about a second later | not completed, with its `Purchased` |
-| `get-transaction-completed` | The same transaction a second later, `completed` | completed, with its `Purchased` |
+| `get-transaction-paid` | The `subscription_update` transaction above, read while `paid`: Paddle has taken payment, and `completed` follows about a second later | not completed, and no purchase: not a checkout's origin |
+| `get-transaction-completed` | The same transaction a second later, `completed` | completed, and no purchase, for the same reason |

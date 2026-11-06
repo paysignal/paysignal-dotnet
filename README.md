@@ -51,8 +51,9 @@ public sealed class GrantAccess : IPaymentHandler<Purchased>
 {
     public Task HandleAsync(Purchased signal, CancellationToken cancellationToken)
     {
-        // signal.Subject and signal.Plan are the values you sent with the checkout.
-        // signal.Refs holds the provider's transaction, subscription and customer ids.
+        // signal.Subject, signal.Plan and signal.AppData are the values you sent with the checkout.
+        // signal.PriceIds are the prices it paid for; signal.Refs the provider's transaction,
+        // subscription and customer ids.
         return Task.CompletedTask;
     }
 }
@@ -61,6 +62,17 @@ public sealed class GrantAccess : IPaymentHandler<Purchased>
 The signals are `Purchased`, `Renewed`, `RenewalChanged`, `Ended`, `Refunded`, `ChargedBack` and
 `ChargebackReversed`. Only `Purchased` carries the subject and plan; the rest identify the payment by
 `Refs`, and the app looks the rest up in its own records.
+
+**`Purchased` is raised only for a checkout the app's server signed.** A buyer can open a Paddle checkout
+in the browser with the checkout page's client token, for any price and with any custom data. So
+`CreateCheckoutAsync` stamps a `signature` into the transaction's `custom_data`: an HMAC, keyed with
+`CheckoutSigningKey`, over the price, the subject, the plan and every app data key and value. A completed
+transaction raises `Purchased` only when its origin is a checkout's (`web` or `api`) and the signature verifies
+for a price it bought. The subject, plan and app data are then the ones the app sent, and `PriceIds` says what
+was paid for. Anything else raises nothing, and the log says why: a checkout opened in the browser, one changed
+after it was signed, one made before checkouts were signed, and the transactions Paddle makes for an existing
+subscription (a card change, a proration, a one-off charge), which carry that subscription's `custom_data`.
+`GetPurchaseAsync` takes the same check.
 
 **A handler that throws makes the webhook answer non-2xx, so the provider redelivers the event and every
 handler for it runs again.** Set state from the signal rather than incrementing it, and queue slow work.
@@ -83,7 +95,8 @@ var session = await paySignal.CreateCheckoutAsync(
     "Paddle": {
       "ApiUrl": "https://api.paddle.com",
       "ApiKey": "…",
-      "WebhookSecret": "…"
+      "WebhookSecret": "…",
+      "CheckoutSigningKey": "…"
     }
   }
 }
@@ -92,6 +105,12 @@ var session = await paySignal.CreateCheckoutAsync(
 `Provider` is needed only once more than one is registered. `ApiUrl` is `https://sandbox-api.paddle.com`
 for the sandbox. `AddPaddle(section)` reads the settings from another section for an app that already keeps
 them elsewhere.
+
+`CheckoutSigningKey` is a secret of the app's own, kept on the server and the same on every instance: a long
+random value, such as the output of `openssl rand -base64 32`. Without it `CreateCheckoutAsync` refuses to run,
+and no purchase raises `Purchased`. It is not derived from `ApiKey`: Paddle redelivers a webhook for days, and an
+API key rotated meanwhile would drop a paid purchase. Changing it drops the purchase of any checkout opened
+before and paid after, so change it when no checkout is open.
 
 ### Paddle API key permissions
 
@@ -171,6 +190,7 @@ and stores nothing. For Paddle:
 
 - the API key is set, and it and `ApiUrl` are for the same environment;
 - `WebhookSecret` is set;
+- `CheckoutSigningKey` is set, without which no checkout can start and no purchase is raised;
 - a URL destination points at this app's webhook path, `{prefix}/webhook/paddle`. Only the path is
   compared: behind a CDN or gateway the app may not see the host Paddle calls. When none does, it lists
   where the account's destinations do point, which is how a mistyped path shows;
@@ -317,7 +337,7 @@ from the log alone. It logs ids and codes: never the body, a signature, an email
 
 | Level | Line | When |
 |---|---|---|
-| Information | `paddle webhook accepted, no signal raised: transaction.completed evt_… : why` | The event verified but raises nothing: not an event PaySignal maps, or missing what its signal needs. The line names the event and says which. |
+| Information | `paddle webhook accepted, no signal raised: transaction.completed evt_… : why` | The event verified but raises nothing: not an event PaySignal maps, missing what its signal needs, or a transaction that is not a signed checkout of the app's (its origin, which it names, is not `web` or `api`; its `custom_data` carries no `signature`, or one that does not verify; or `CheckoutSigningKey` is not set). The line names the event and says which. |
 | Information | `paddle Purchased evt_… txn=… sub=…: MyHandler applied.` | A handler ran without throwing. One line per handler. |
 | Information | `paddle Purchased evt_… txn=… sub=…: no handler is registered for it.` | A signal was raised and the app registered nothing for it. |
 | Error | `paddle Purchased evt_… txn=… sub=…: MyHandler failed.`, with the exception | A handler threw. The webhook answers 500 and Paddle redelivers. |

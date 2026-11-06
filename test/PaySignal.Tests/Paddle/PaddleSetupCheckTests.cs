@@ -14,6 +14,7 @@ public class PaddleSetupCheckTests
     private const string Secret = "pdl_ntfset_01local_secret";
     private const string OtherSecret = "pdl_ntfset_01pre_secret";
     private const string SandboxKey = "pdl_sdbx_apikey_01abc";
+    private const string SigningKey = "checkout_signing_key_01abc";
 
     private static readonly SetupCheckContext Context = new("/paysignal/webhook/paddle", "my-local.codesense.dev");
 
@@ -50,7 +51,13 @@ public class PaddleSetupCheckTests
     private static (PaddleSetupCheck Check, ScriptedHttp Http) Check(
         Action<PaddleOptions>? configure = null, params (HttpStatusCode Status, string Body)[] replies)
     {
-        var options = new PaddleOptions { ApiUrl = "https://sandbox-api.paddle.com", ApiKey = SandboxKey, WebhookSecret = Secret };
+        var options = new PaddleOptions
+        {
+            ApiUrl = "https://sandbox-api.paddle.com",
+            ApiKey = SandboxKey,
+            WebhookSecret = Secret,
+            CheckoutSigningKey = SigningKey,
+        };
         configure?.Invoke(options);
         var http = new ScriptedHttp(options.ApiUrl, replies);
         return (new PaddleSetupCheck(http, Options.Create(options)), http);
@@ -105,6 +112,23 @@ public class PaddleSetupCheckTests
 
         Setting(report, "Webhook secret").Status.Should().Be(SetupStatus.Problem);
         Finding(report.Destinations.Single(), "Secret").Status.Should().Be(SetupStatus.Problem);
+    }
+
+    [Fact]
+    public async Task a_missing_checkout_signing_key_is_a_problem_since_no_checkout_can_start_and_no_purchase_is_raised()
+    {
+        var (check, _) = Check(options => options.CheckoutSigningKey = null, (HttpStatusCode.OK, Page(false, Destination())));
+
+        var finding = Setting(await check.CheckAsync(Context), "Checkout signing key");
+
+        finding.Status.Should().Be(SetupStatus.Problem);
+        finding.Detail.Should().Contain("CheckoutSigningKey is not set");
+    }
+
+    [Fact]
+    public async Task a_checkout_signing_key_that_is_set_is_ok()
+    {
+        Setting(await RunAsync(Destination()), "Checkout signing key").Status.Should().Be(SetupStatus.Ok);
     }
 
     [Fact]
@@ -255,7 +279,7 @@ public class PaddleSetupCheckTests
 
         var json = JsonSerializer.Serialize(report);
 
-        json.Should().NotContain(Secret).And.NotContain(OtherSecret).And.NotContain(SandboxKey);
+        json.Should().NotContain(Secret).And.NotContain(OtherSecret).And.NotContain(SandboxKey).And.NotContain(SigningKey);
     }
 
     // ── Paging ───────────────────────────────────────────────────────────────────────────────────────

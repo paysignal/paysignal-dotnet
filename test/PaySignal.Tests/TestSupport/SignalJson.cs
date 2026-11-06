@@ -33,6 +33,7 @@ internal static class SignalJson
                 json["appData"] = new JsonObject(
                     purchased.AppData.Select(pair => KeyValuePair.Create(pair.Key, (JsonNode?)pair.Value)));
                 json["termEndsAt"] = Time(purchased.TermEndsAt);
+                json["priceIds"] = new JsonArray(purchased.PriceIds.Select(id => (JsonNode?)id).ToArray());
                 break;
             case Renewed renewed:
                 json["periodEndsAt"] = Time(renewed.PeriodEndsAt);

@@ -52,6 +52,29 @@ public class PaddleProviderCallsTests
     }
 
     [Fact]
+    public async Task checkout_signs_the_subject_the_plan_the_apps_own_data_and_the_price_in_custom_data()
+    {
+        var http = OkTransaction();
+        var appData = new Dictionary<string, string> { ["account_id"] = "acct-1", ["product_id"] = "lpdf" };
+
+        await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout(appData));
+
+        BodyOf(http.Only).GetProperty("custom_data").GetProperty("signature").GetString().Should().Be(
+            CheckoutSignature.Sign(PaddleTestHost.CheckoutSigningKey, "pri_pro", "user-123", "professional", appData));
+    }
+
+    [Fact]
+    public async Task checkout_refuses_to_start_without_a_signing_key_since_its_purchase_could_never_be_verified()
+    {
+        var http = OkTransaction();
+
+        var create = () => PaddleTestHost.Provider(http, o => o.CheckoutSigningKey = " ").CreateCheckoutAsync(Checkout());
+
+        await create.Should().ThrowAsync<PaySignalException>().WithMessage("*not configured*CheckoutSigningKey*");
+        http.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task checkout_sends_no_key_the_app_did_not_give()
     {
         var http = OkTransaction();
@@ -129,6 +152,7 @@ public class PaddleProviderCallsTests
     [Theory]
     [InlineData("subject")]
     [InlineData("plan")]
+    [InlineData("signature")]
     public async Task checkout_refuses_app_data_using_a_key_paysignal_stamps_itself(string key)
     {
         var http = OkTransaction();
@@ -344,8 +368,10 @@ public class PaddleProviderCallsTests
           "data": {
             "id": "txn-1",
             "status": "{{status}}",
+            "origin": "api",
             "subscription_id": "sub-1",
             "customer_id": "cust-1",
+            "items": [ { "price": { "id": "pri_pro" }, "quantity": 1 } ],
             "custom_data": {{customData}}
           }
         }
@@ -354,10 +380,14 @@ public class PaddleProviderCallsTests
     private const string OurCustomData =
         """{"subject":"user-123","plan":"professional","account_id":"acct-1","product_id":"lpdf"}""";
 
+    // One of the app's checkouts: its custom_data signed as CreateCheckoutAsync signs it.
+    private static string OurTransaction(string status) =>
+        PaddleTestHost.WithCheckoutSignature(Transaction(status, OurCustomData));
+
     [Fact]
     public async Task a_completed_transaction_of_ours_is_read_as_the_purchase_the_webhook_would_raise()
     {
-        var http = Replying(HttpStatusCode.OK, Transaction("completed", OurCustomData));
+        var http = Replying(HttpStatusCode.OK, OurTransaction("completed"));
 
         var lookup = await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1");
 
@@ -367,14 +397,27 @@ public class PaddleProviderCallsTests
         purchase.Plan.Should().Be("professional");
         purchase.Refs.Should().Be(new PaymentRefs("txn-1", "sub-1", "cust-1"));
         purchase.AppData["account_id"].Should().Be("acct-1");
+        purchase.PriceIds.Should().Equal("pri_pro");
         purchase.EventId.Should().BeNull("it was read, not delivered");
+    }
+
+    [Fact]
+    public async Task a_transaction_read_by_id_takes_the_same_signature_check_as_the_webhook()
+    {
+        // The return page's fallback: an unsigned checkout must not pass here when the webhook refuses it.
+        var http = Replying(HttpStatusCode.OK, Transaction("completed", OurCustomData));
+
+        var lookup = await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1");
+
+        lookup.IsCompleted.Should().BeTrue();
+        lookup.Purchase.Should().BeNull();
     }
 
     [Fact]
     public async Task a_transaction_still_being_paid_is_reported_as_not_completed_but_still_says_whose_it_is()
     {
         // So the app can check it belongs to the caller before saying anything about it.
-        var http = Replying(HttpStatusCode.OK, Transaction("ready", OurCustomData));
+        var http = Replying(HttpStatusCode.OK, OurTransaction("ready"));
 
         var lookup = await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1");
 
@@ -396,7 +439,7 @@ public class PaddleProviderCallsTests
     [Fact]
     public async Task reading_a_transaction_escapes_its_id_in_the_path()
     {
-        var http = Replying(HttpStatusCode.OK, Transaction("completed", OurCustomData));
+        var http = Replying(HttpStatusCode.OK, OurTransaction("completed"));
 
         await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1/../secret");
 

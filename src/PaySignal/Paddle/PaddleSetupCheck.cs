@@ -6,7 +6,7 @@ namespace PaySignal.Paddle;
 
 /// <summary>
 /// Checks this app's Paddle settings against the Paddle account: the key and its environment, the webhook
-/// secret, and every notification destination that points at this app's webhook path — whether it is
+/// secret, the checkout signing key, and every notification destination that points at this app's webhook path — whether it is
 /// active, sends real events, is subscribed to the events PaySignal maps, and signs with this app's secret.
 /// One read, <c>GET /notification-settings</c>; nothing at Paddle changes.
 /// </summary>
@@ -42,6 +42,7 @@ internal sealed class PaddleSetupCheck : IProviderSetupCheck
         settings.Add(secretSet
             ? new SetupFinding("Webhook secret", SetupStatus.Ok, "WebhookSecret is set. Compared with the destinations' below; never shown.")
             : new SetupFinding("Webhook secret", SetupStatus.Problem, "WebhookSecret is not set, so every delivery is rejected. It is the secret key on the destination in Paddle."));
+        settings.Add(SigningKeyFinding());
 
         if (!keySet)
             return new SetupReport(Provider, settings, []);
@@ -120,6 +121,15 @@ internal sealed class PaddleSetupCheck : IProviderSetupCheck
             : "a key that names no environment (a live key made before May 2025)";
         return new SetupFinding("API key", SetupStatus.Ok, $"ApiKey is set: {kind}.");
     }
+
+    private SetupFinding SigningKeyFinding() => string.IsNullOrWhiteSpace(_options.CheckoutSigningKey)
+        ? new SetupFinding(
+            "Checkout signing key", SetupStatus.Problem,
+            "CheckoutSigningKey is not set, so checkout cannot start, and no purchase raises Purchased. "
+            + "Set a long random value of its own, the same on every instance of the app.")
+        : new SetupFinding(
+            "Checkout signing key", SetupStatus.Ok,
+            "CheckoutSigningKey is set. Checkouts are signed with it, and purchases checked against it; never shown.");
 
     private SetupFinding EnvironmentFinding()
     {

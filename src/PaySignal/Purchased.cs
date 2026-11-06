@@ -5,6 +5,10 @@ namespace PaySignal;
 /// purchase is for: later signals identify it by <see cref="PaymentSignal.Refs"/> alone, and the
 /// app looks the rest up in its own records.
 /// </summary>
+/// <remarks>
+/// Raised only for a checkout the app's server signed: the subject, the plan and the app data are the
+/// ones it sent, unchanged, and the payment bought the price it signed for.
+/// </remarks>
 /// <param name="Provider">Which provider reported it.</param>
 /// <param name="Refs">The provider's identifiers for the payment.</param>
 /// <param name="Subject">The app's own id for the buyer, as passed to <see cref="CheckoutRequest"/>.</param>
@@ -24,4 +28,11 @@ public sealed record Purchased(
     DateTimeOffset? TermEndsAt = null,
     string? EventId = null,
     DateTimeOffset? OccurredAt = null)
-    : PaymentSignal(Provider, Refs, EventId, OccurredAt);
+    : PaymentSignal(Provider, Refs, EventId, OccurredAt)
+{
+    /// <summary>
+    /// The provider's ids for every price the payment bought, the one the checkout was signed for among
+    /// them, so an app can check the plan against what was paid for.
+    /// </summary>
+    public IReadOnlyList<string> PriceIds { get; init; } = [];
+}

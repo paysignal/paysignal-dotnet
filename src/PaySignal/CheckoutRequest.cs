@@ -9,7 +9,8 @@ namespace PaySignal;
 /// <param name="Plan">The app's id for what is being bought. Comes back on <see cref="Purchased"/>.</param>
 /// <param name="AppData">
 /// Extra string key/values to carry through the purchase and get back on <see cref="Purchased"/>.
-/// The keys <c>subject</c> and <c>plan</c> are reserved. Same rule as the subject: nothing personal.
+/// The keys <c>subject</c>, <c>plan</c> and <c>signature</c> are reserved. Same rule as the subject: nothing
+/// personal. Signed with the subject, the plan and the price, so what comes back is what was sent.
 /// </param>
 /// <param name="ReturnUrl">
 /// Where the provider sends the buyer after paying, for providers that redirect from their own

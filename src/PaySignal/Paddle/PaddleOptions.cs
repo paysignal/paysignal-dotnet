@@ -22,6 +22,16 @@ public sealed class PaddleOptions
     /// <summary>The notification destination's secret. Webhooks are rejected while it is empty.</summary>
     public string? WebhookSecret { get; set; }
 
+    /// <summary>
+    /// The secret each checkout's own data is signed with. <c>CreateCheckoutAsync</c> stamps a signature of the
+    /// subject, the plan, the app data and the price into the transaction's <c>custom_data</c>, and a completed
+    /// transaction raises <see cref="Purchased"/> only when that signature verifies. While it is empty no checkout
+    /// can start and no purchase is raised. A long random value of its own, kept on the server: not derived from
+    /// <see cref="ApiKey"/>, since Paddle redelivers a webhook for days and a key rotated meanwhile would drop a
+    /// paid purchase. Changing it drops the purchase of any checkout opened before and paid after.
+    /// </summary>
+    public string? CheckoutSigningKey { get; set; }
+
     /// <summary>How far a webhook's signed timestamp may sit from now, in seconds.</summary>
     public int WebhookToleranceSeconds { get; set; } = 5;
 
