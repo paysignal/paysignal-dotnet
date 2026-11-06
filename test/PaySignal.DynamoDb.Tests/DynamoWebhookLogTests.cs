@@ -3,6 +3,7 @@ using Amazon.DynamoDBv2.Model;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using PaySignal.AspNetCore;
 using PaySignal.DynamoDb.Tests.TestSupport;
@@ -37,11 +38,11 @@ public sealed class DynamoWebhookLogTests : IAsyncLifetime
         _client.Dispose();
     }
 
-    private DynamoWebhookLog Log(Action<DynamoLogOptions>? configure = null, DateTimeOffset? now = null)
+    private DynamoWebhookLog Log(Action<DynamoLogOptions>? configure = null, DateTimeOffset? now = null, ILogger? logger = null)
     {
         var options = new DynamoLogOptions { CreateTableIfMissing = true };
         configure?.Invoke(options);
-        return new DynamoWebhookLog(() => _client, _table, options, new FixedTime(now ?? Now), NullLogger.Instance);
+        return new DynamoWebhookLog(() => _client, _table, options, new FixedTime(now ?? Now), logger ?? NullLogger.Instance);
     }
 
     private static WebhookLogEntry Entry(string id, DateTimeOffset receivedAt, PaymentRefs? refs = null, params DeliveryLink[] links) =>
@@ -110,6 +111,32 @@ public sealed class DynamoWebhookLogTests : IAsyncLifetime
 
         items.Items.Should().NotBeEmpty().And.OnlyContain(item =>
             item["expiresAt"].N == Now.AddDays(30).ToUnixTimeSeconds().ToString());
+    }
+
+    [DynamoTheory]
+    [InlineData("""{"id":"bad","provider":"paddle","receivedAt":"2100-09-28T12:00:00+00:00","outcome":"refunded-twice"}""")]
+    [InlineData("not json")]
+    [InlineData(null)]
+    public async Task an_item_no_entry_can_be_read_from_is_skipped_with_a_warning(string? body)
+    {
+        var logger = new WarningsLogger();
+        var log = Log(logger: logger);
+        await log.WriteAsync(Entry("good", Now.AddMinutes(-1)));
+
+        // Newer than the good entry, in the same month's key, as a newer version or a hand edit would leave it.
+        var item = new Dictionary<string, AttributeValue>
+        {
+            ["pk"] = new() { S = "all#2100-09" },
+            ["sk"] = new() { S = "2100-09-28T12:00:00.0000000Z#bad" },
+        };
+        if (body is not null)
+            item["entry"] = new AttributeValue { S = body };
+        await _client.PutItemAsync(_table, item);
+
+        var page = await log.ListAsync(DeliveryFilter.All, null, 25);
+
+        page.Entries.Select(e => e.Id).Should().Equal("good");
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain("all#2100-09").And.Contain("#bad");
     }
 
     // ── Paging ───────────────────────────────────────────────────────────────────────────────────────
@@ -352,6 +379,22 @@ public sealed class DynamoWebhookLogTests : IAsyncLifetime
         var page = await provider.GetRequiredService<IWebhookLogReader>().ListAsync(DeliveryFilter.All, null, 25);
 
         page.Entries.Should().ContainSingle().Which.Id.Should().Be("e1");
+    }
+
+    private sealed class WarningsLogger : ILogger
+    {
+        public List<string> Warnings { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+                Warnings.Add(formatter(state, exception));
+        }
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider

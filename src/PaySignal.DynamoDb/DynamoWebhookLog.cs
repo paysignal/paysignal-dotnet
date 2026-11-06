@@ -57,7 +57,7 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
     /// <param name="tableName">The table's full name.</param>
     /// <param name="options">Retention and whether the table may be created.</param>
     /// <param name="time">The clock a listing counts the retention back from.</param>
-    /// <param name="logger">For the table's creation.</param>
+    /// <param name="logger">For the table's creation, and an item no entry could be read from.</param>
     public DynamoWebhookLog(
         Func<IAmazonDynamoDB> client, string tableName, DynamoLogOptions options, TimeProvider time, ILogger logger)
     {
@@ -220,7 +220,7 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
                 ExclusiveStartKey = startKey,
             }, cancellationToken).ConfigureAwait(false);
 
-            entries.AddRange(response.Items.Select(ReadEntry));
+            entries.AddRange(response.Items.Select(ReadEntry).OfType<WebhookLogEntry>());
             startKey = response.LastEvaluatedKey is { Count: > 0 } last ? last : null;
         }
         while (startKey is not null && entries.Count < limit);
@@ -228,9 +228,34 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
         return entries;
     }
 
-    private static WebhookLogEntry ReadEntry(Dictionary<string, AttributeValue> item) =>
-        JsonSerializer.Deserialize<WebhookLogEntry>(item["entry"].S, EntryJson)
-        ?? throw new PaySignalException($"A delivery log item ({item["pk"].S}, {item["sk"].S}) holds no entry.");
+    /// <summary>
+    /// The entry an item holds, or null, with a warning, for one this version cannot read: written by a newer
+    /// version with a value this one does not know (before a rollback, say), or damaged by hand. Skipped
+    /// rather than thrown, since one such item would otherwise fail every page whose window holds it.
+    /// </summary>
+    private WebhookLogEntry? ReadEntry(Dictionary<string, AttributeValue> item)
+    {
+        try
+        {
+            if (item.TryGetValue("entry", out var entry) && entry.S is { } json
+                && JsonSerializer.Deserialize<WebhookLogEntry>(json, EntryJson) is { } read)
+                return read;
+        }
+        catch (JsonException exception)
+        {
+            WarnUnreadable(item, exception);
+            return null;
+        }
+
+        WarnUnreadable(item, exception: null);
+        return null;
+    }
+
+    private void WarnUnreadable(Dictionary<string, AttributeValue> item, Exception? exception) =>
+        _logger.LogWarning(
+            exception,
+            "Skipped a delivery log item in {Table} that holds no entry this version can read ({Partition}, {SortKey}).",
+            _tableName, item.GetValueOrDefault("pk")?.S, item.GetValueOrDefault("sk")?.S);
 
     /// <summary>
     /// A batch, retrying what DynamoDB hands back unprocessed when the table is throttled, with a short
