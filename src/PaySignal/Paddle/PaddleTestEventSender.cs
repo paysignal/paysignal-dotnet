@@ -50,8 +50,8 @@ internal sealed class PaddleTestEventSender : IProviderTestEventSender
         IReadOnlyList<JsonElement> settings;
         try
         {
-            settings = await _api.ListAsync("/notification-settings", "list the notification destinations", PaddleSetupCheck.ListPermission, cancellationToken)
-                .ConfigureAwait(false);
+            settings = (await _api.ListAsync("/notification-settings", "list the notification destinations", PaddleSetupCheck.ListPermission, cancellationToken)
+                .ConfigureAwait(false)).Items;
         }
         catch (Exception exception) when (FailureOf(exception, cancellationToken) is { } failure)
         {
@@ -127,9 +127,9 @@ internal sealed class PaddleTestEventSender : IProviderTestEventSender
             IReadOnlyList<JsonElement> events;
             try
             {
-                events = await _api.ListAsync(
+                events = (await _api.ListAsync(
                     $"/simulations/{simulationId}/runs/{runId}/events", "check the test event's result", ReadPermission, cancellationToken)
-                    .ConfigureAwait(false);
+                    .ConfigureAwait(false)).Items;
             }
             catch (Exception exception) when (FailureOf(exception, cancellationToken) is { } failure)
             {

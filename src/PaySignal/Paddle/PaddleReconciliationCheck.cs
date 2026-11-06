@@ -20,6 +20,10 @@ internal sealed class PaddleReconciliationCheck : IProviderReconciliationCheck
     // big becoming the norm on every page load.
     internal static readonly TimeSpan Window = TimeSpan.FromDays(7);
 
+    // Paddle's default, asked for by name: a list cut at the page cap then lacks only its oldest entries, so
+    // what is newer than the last one read can still be compared.
+    private const string NewestFirst = "id[DESC]";
+
     // An event that happened moments ago may not have a notification yet, and a notification Paddle just
     // marked delivered may not have reached this app's log yet: both are normal, not a mismatch.
     private static readonly TimeSpan Grace = TimeSpan.FromMinutes(5);
@@ -56,8 +60,8 @@ internal sealed class PaddleReconciliationCheck : IProviderReconciliationCheck
         IReadOnlyList<JsonElement> settings;
         try
         {
-            settings = await _api.ListAsync("/notification-settings", "list the notification destinations", PaddleSetupCheck.ListPermission, cancellationToken)
-                .ConfigureAwait(false);
+            settings = (await _api.ListAsync("/notification-settings", "list the notification destinations", PaddleSetupCheck.ListPermission, cancellationToken)
+                .ConfigureAwait(false)).Items;
         }
         catch (PaySignalException exception)
         {
@@ -92,8 +96,8 @@ internal sealed class PaddleReconciliationCheck : IProviderReconciliationCheck
         var destination = mine[0];
         var destinationId = destination.TextOf("id") ?? string.Empty;
 
-        IReadOnlyList<JsonElement> events;
-        IReadOnlyList<JsonElement> notifications;
+        PaddleList events;
+        PaddleList notifications;
         try
         {
             events = await _api.ListAsync(
@@ -103,6 +107,7 @@ internal sealed class PaddleReconciliationCheck : IProviderReconciliationCheck
                     ["event_type"] = string.Join(',', PaddleEvents.MappedEvents),
                     ["from"] = windowStart.ToString("O"),
                     ["to"] = now.ToString("O"),
+                    ["order_by"] = NewestFirst,
                 }).ConfigureAwait(false);
 
             notifications = await _api.ListAsync(
@@ -112,6 +117,7 @@ internal sealed class PaddleReconciliationCheck : IProviderReconciliationCheck
                     ["notification_setting_id"] = destinationId,
                     ["from"] = windowStart.ToString("O"),
                     ["to"] = now.ToString("O"),
+                    ["order_by"] = NewestFirst,
                 }).ConfigureAwait(false);
         }
         catch (PaySignalException exception)
@@ -132,29 +138,76 @@ internal sealed class PaddleReconciliationCheck : IProviderReconciliationCheck
 
         // Paddle's own deliveries only, read under their own key: another provider's volume, or junk posted
         // to a provider name that does not exist, cannot use up the pages this reads.
-        var (logEntries, _, truncated) = await LogWindow.ReadAsync(log, DeliveryFilter.ByProvider(Provider), windowStart, cancellationToken)
+        var (logEntries, _, logTruncated) = await LogWindow.ReadAsync(log, DeliveryFilter.ByProvider(Provider), windowStart, cancellationToken)
             .ConfigureAwait(false);
 
-        var flags = Flags(events, notifications, logEntries, now).OrderByDescending(f => f.At).ToList();
+        // A truncated log was read back only to its oldest entry returned, so a delivery before that may be
+        // in the log all the same. The grace covers a delivery that arrived just before the line but that
+        // Paddle marked delivered just after it, once the app had answered.
+        var logReadFrom = logTruncated && logEntries.Count > 0 ? logEntries[^1].ReceivedAt : windowStart;
+
+        // Likewise a capped list of notifications: an event before the oldest one read may have had its
+        // notification in the part that was not.
+        var notificationsReadFrom = notifications.Truncated
+            ? notifications.Items.Select(n => n.TimeOf("occurred_at")).OfType<DateTimeOffset>().DefaultIfEmpty(now).Min()
+            : windowStart;
+
+        var compared = new Compared(notificationsReadFrom + Grace, logReadFrom + Grace, now - Grace);
+
+        var flags = Flags(events.Items, notifications.Items, logEntries, compared).OrderByDescending(f => f.At).ToList();
 
         findings.Add(new SetupFinding(
             "This app's destination", SetupStatus.Ok,
             $"Checked the last {Window.Days} days against “{destination.TextOf("description") ?? "(unnamed)"}”."));
-        if (truncated)
-        {
-            findings.Add(new SetupFinding(
-                "Log", SetupStatus.Warning,
-                "The log held more entries than this check reads in one pass; deliveries earlier in the window were not compared."));
-        }
+        findings.AddRange(Incomplete(events.Truncated, notifications.Truncated, logTruncated));
 
         return new ReconciliationReport(Provider, windowStart, now, findings, flags);
     }
 
-    private IEnumerable<ReconciliationFlag> Flags(
-        IReadOnlyList<JsonElement> events, IReadOnlyList<JsonElement> notifications, IReadOnlyList<WebhookLogEntry> logEntries, DateTimeOffset now)
+    /// <summary>
+    /// A warning for each list that was cut short, saying what could not be compared because of it. The page
+    /// shows the report as incomplete while any is there.
+    /// </summary>
+    private static IEnumerable<SetupFinding> Incomplete(bool events, bool notifications, bool log)
     {
-        var cutoff = now - Grace;
+        const int cap = PaddleApiClient.MaxListPages * PaddleApiClient.ListPageSize;
 
+        if (events)
+        {
+            yield return new SetupFinding(
+                "Paddle's events", SetupStatus.Warning,
+                $"Paddle had more than {cap} events in the window, more than this check reads, so only the newest {cap} were checked for having been sent.");
+        }
+
+        if (notifications)
+        {
+            yield return new SetupFinding(
+                "Paddle's notifications", SetupStatus.Warning,
+                $"Paddle had more than {cap} notifications for this app's destination in the window, more than this check reads, "
+                + $"so only events since the oldest of the newest {cap} were checked for having been sent.");
+        }
+
+        if (log)
+        {
+            yield return new SetupFinding(
+                "Log", SetupStatus.Warning,
+                "The log held more of Paddle's deliveries in the window than this check reads in one pass, "
+                + "so only what Paddle delivered since the oldest of those it read was compared with the log.");
+        }
+    }
+
+    /// <summary>
+    /// The times between which a check can call something missing, by what it read. Neither start is before
+    /// the window's, so nothing earlier is flagged, whatever Paddle returned.
+    /// </summary>
+    /// <param name="NotificationsFrom">An event before this may have had its notification in the part of Paddle's list that was not read.</param>
+    /// <param name="LogFrom">A delivery Paddle made before this may be in the part of the log that was not read.</param>
+    /// <param name="Cutoff">Anything later is too recent to call missing.</param>
+    private sealed record Compared(DateTimeOffset NotificationsFrom, DateTimeOffset LogFrom, DateTimeOffset Cutoff);
+
+    private static IEnumerable<ReconciliationFlag> Flags(
+        IReadOnlyList<JsonElement> events, IReadOnlyList<JsonElement> notifications, IReadOnlyList<WebhookLogEntry> logEntries, Compared compared)
+    {
         var notifiedEventIds = notifications
             .Select(n => n.ObjectOf("payload")?.TextOf("event_id"))
             .OfType<string>()
@@ -164,7 +217,8 @@ internal sealed class PaddleReconciliationCheck : IProviderReconciliationCheck
         {
             var occurredAt = e.TimeOf("occurred_at");
             var eventId = e.TextOf("event_id");
-            if (occurredAt is null || occurredAt > cutoff || eventId is null || notifiedEventIds.Contains(eventId))
+            if (occurredAt is null || occurredAt < compared.NotificationsFrom || occurredAt > compared.Cutoff
+                || eventId is null || notifiedEventIds.Contains(eventId))
                 continue;
 
             yield return new ReconciliationFlag(
@@ -182,7 +236,8 @@ internal sealed class PaddleReconciliationCheck : IProviderReconciliationCheck
             var deliveredAt = n.TimeOf("delivered_at");
             var payload = n.ObjectOf("payload");
             var eventId = payload?.TextOf("event_id");
-            if (deliveredAt is null || deliveredAt > cutoff || eventId is null || loggedEventIds.Contains(eventId))
+            if (deliveredAt is null || deliveredAt < compared.LogFrom || deliveredAt > compared.Cutoff
+                || eventId is null || loggedEventIds.Contains(eventId))
                 continue;
 
             yield return new ReconciliationFlag(
