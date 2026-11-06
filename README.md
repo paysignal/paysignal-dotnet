@@ -77,6 +77,14 @@ subscription (a card change, a proration, a one-off charge), which carry that su
 **A handler that throws makes the webhook answer non-2xx, so the provider redelivers the event and every
 handler for it runs again.** Set state from the signal rather than incrementing it, and queue slow work.
 
+**`RenewalChanged` says whether a subscription will renew, as it stands now.** `WillRenew` is true only while
+the subscription is `active` or `trialing` with no cancel or pause scheduled. It is false once renewal is
+switched off, while the subscription is paused or past due, and once it is cancelled: Paddle sends a
+`subscription.updated` with status `canceled` at the same instant as the `subscription.canceled` that raises
+`Ended`, in either order. Paused and past due raise no signal of their own, and the subscription hasn't ended:
+access ends with `Ended`. Paddle can deliver a subscription's updates out of order, and redeliver an old one, so
+keep the `OccurredAt` of the last `RenewalChanged` applied for the subscription, and skip one that is older.
+
 The provider calls go through `IPaySignal`. They are services, not routes: who may buy, and whether a
 transaction belongs to the caller, are the app's checks, made before it calls.
 
@@ -85,6 +93,14 @@ transaction belongs to the caller, are the app's checks, made before it calls.
 var session = await paySignal.CreateCheckoutAsync(
     new CheckoutRequest(priceId, userId, "pro"), cancellationToken: ct);
 ```
+
+`CheckoutRequest.ReturnUrl` isn't sent to Paddle, which drops it: the checkout page sends the buyer back to the
+`return-url` it was deployed with. The page the buyer lands on can arrive before the webhook, so it reads the
+transaction with `GetPurchaseAsync`. `IsCompleted` is true once Paddle has taken payment and, for a recurring
+price, made the subscription: the lookup's `Purchase` then names the subscription and the term end, as the
+webhook's `Purchased` will. That is while the transaction is still `paid`. Paddle moves it on to `completed`,
+and sends `transaction.completed`, about a second after it is paid, and the buyer can be on that page within
+that second.
 
 ## Configuration
 
@@ -141,7 +157,7 @@ to exactly:
 | Event | Read as | Needed for |
 |---|---|---|
 | `transaction.completed` | `Purchased` or `Renewed` | Every checkout and every recurring charge |
-| `subscription.updated` | `RenewalChanged` | A scheduled cancel or its removal — this is where switching renewal off actually shows up, potentially a year before `subscription.canceled` |
+| `subscription.updated` | `RenewalChanged` | A scheduled cancel or pause, its removal, and a pause or a failed payment — this is where switching renewal off actually shows up, potentially a year before `subscription.canceled` |
 | `subscription.canceled` | `Ended` | The subscription terminating at the end of its term (or immediately, if cancelled that way) |
 | `adjustment.created` | `ChargedBack`, `ChargebackReversed`, or `Refunded` | Chargebacks and their reversals, which arrive already approved; also a refund that a sandbox account completes instantly, with no separate approval step |
 | `adjustment.updated` | `Refunded` | A refund becoming approved, when that is a separate step from its creation |

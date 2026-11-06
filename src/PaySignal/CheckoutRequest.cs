@@ -14,7 +14,8 @@ namespace PaySignal;
 /// </param>
 /// <param name="ReturnUrl">
 /// Where the provider sends the buyer after paying, for providers that redirect from their own
-/// page. Providers that hand control back some other way ignore it.
+/// page. Providers whose checkout opens on the app's checkout page ignore it: that page sends the
+/// buyer back itself.
 /// </param>
 /// <param name="CancelUrl">Where the provider sends a buyer who backs out, on providers that offer it.</param>
 public sealed record CheckoutRequest(

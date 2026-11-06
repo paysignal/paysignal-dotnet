@@ -115,16 +115,19 @@ public class PaddleProviderCallsTests
         session.CheckoutUrl.Should().BeNull();
     }
 
+    // Paddle accepts checkout.settings.success_url on a transaction and drops it; the checkout page sends the
+    // buyer back itself.
     [Fact]
-    public async Task checkout_sends_the_return_url_as_the_success_url_exactly_as_given()
+    public async Task checkout_sends_no_return_url_because_paddle_drops_it()
     {
         var http = OkTransaction();
-        var returnUrl = new Uri("https://my.codesense.dev/lpdf/activate");
+        var returnUrl = new Uri("https://app.example.com/activate");
 
-        await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout(returnUrl: returnUrl));
+        await PaddleTestHost.Provider(http, o => o.CheckoutUrl = "https://checkout.example.com")
+            .CreateCheckoutAsync(Checkout(returnUrl: returnUrl));
 
-        BodyOf(http.Only).GetProperty("checkout").GetProperty("settings").GetProperty("success_url")
-            .GetString().Should().Be("https://my.codesense.dev/lpdf/activate");
+        var checkout = BodyOf(http.Only).GetProperty("checkout");
+        checkout.EnumerateObject().Select(property => property.Name).Should().Equal("url");
     }
 
     [Fact]
@@ -140,11 +143,12 @@ public class PaddleProviderCallsTests
     }
 
     [Fact]
-    public async Task checkout_sends_no_checkout_object_when_there_is_neither_a_host_nor_a_return_url()
+    public async Task checkout_sends_no_checkout_object_when_no_checkout_host_is_configured()
     {
         var http = OkTransaction();
 
-        await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout());
+        await PaddleTestHost.Provider(http)
+            .CreateCheckoutAsync(Checkout(returnUrl: new Uri("https://app.example.com/activate")));
 
         BodyOf(http.Only).TryGetProperty("checkout", out _).Should().BeFalse();
     }
@@ -380,6 +384,26 @@ public class PaddleProviderCallsTests
     private const string OurCustomData =
         """{"subject":"user-123","plan":"professional","account_id":"acct-1","product_id":"lpdf"}""";
 
+    private const string YearlyPeriod = """{ "starts_at": "2026-11-05T00:00:00Z", "ends_at": "2027-11-05T00:00:00Z" }""";
+
+    // One of the app's checkouts of a yearly price. Paddle makes its subscription about a second after taking
+    // payment, so for most of the time the transaction is paid it names no subscription and no billing period.
+    private static string OurYearlyTransaction(string status, bool subscriptionMade) =>
+        PaddleTestHost.WithCheckoutSignature($$"""
+            {
+              "data": {
+                "id": "txn-1",
+                "status": "{{status}}",
+                "origin": "web",
+                "subscription_id": {{(subscriptionMade ? "\"sub-1\"" : "null")}},
+                "billing_period": {{(subscriptionMade ? YearlyPeriod : "null")}},
+                "customer_id": "cust-1",
+                "items": [ { "price": { "id": "pri_pro", "billing_cycle": { "interval": "year", "frequency": 1 } }, "quantity": 1 } ],
+                "custom_data": {{OurCustomData}}
+              }
+            }
+            """);
+
     // One of the app's checkouts: its custom_data signed as CreateCheckoutAsync signs it.
     private static string OurTransaction(string status) =>
         PaddleTestHost.WithCheckoutSignature(Transaction(status, OurCustomData));
@@ -413,11 +437,57 @@ public class PaddleProviderCallsTests
         lookup.Purchase.Should().BeNull();
     }
 
+    // Paid is when Paddle has taken payment, about a second before completed: the buyer can be back on the
+    // return page in between.
+    [Theory]
+    [InlineData("paid")]
+    [InlineData("completed")]
+    public async Task a_one_off_purchase_paddle_has_taken_payment_for_is_reported_as_completed(string status)
+    {
+        var http = Replying(HttpStatusCode.OK, OurTransaction(status));
+
+        var lookup = await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1");
+
+        lookup.IsCompleted.Should().BeTrue();
+        lookup.Purchase.Should().NotBeNull();
+    }
+
     [Fact]
-    public async Task a_transaction_still_being_paid_is_reported_as_not_completed_but_still_says_whose_it_is()
+    public async Task a_paid_checkout_of_a_recurring_price_counts_once_paddle_has_made_its_subscription()
+    {
+        var http = Replying(HttpStatusCode.OK, OurYearlyTransaction("paid", subscriptionMade: true));
+
+        var lookup = await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1");
+
+        lookup.IsCompleted.Should().BeTrue();
+        var purchase = lookup.Purchase.Should().NotBeNull().And.Subject.As<Purchased>();
+        purchase.Refs.SubscriptionId.Should().Be("sub-1");
+        purchase.TermEndsAt.Should().Be(DateTimeOffset.Parse("2027-11-05T00:00:00Z"));
+    }
+
+    // Read in that window, the purchase would name no subscription, and an app that saved it could never match
+    // the subscription's later signals to it.
+    [Fact]
+    public async Task a_paid_checkout_of_a_recurring_price_is_not_completed_before_paddle_has_made_its_subscription()
+    {
+        var http = Replying(HttpStatusCode.OK, OurYearlyTransaction("paid", subscriptionMade: false));
+
+        var lookup = await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1");
+
+        lookup.IsCompleted.Should().BeFalse();
+        lookup.Purchase.Should().NotBeNull("it still says whose it is");
+    }
+
+    [Theory]
+    [InlineData("draft")]
+    [InlineData("ready")]
+    [InlineData("billed")]
+    [InlineData("past_due")]
+    [InlineData("canceled")]
+    public async Task a_transaction_not_yet_paid_is_reported_as_not_completed_but_still_says_whose_it_is(string status)
     {
         // So the app can check it belongs to the caller before saying anything about it.
-        var http = Replying(HttpStatusCode.OK, OurTransaction("ready"));
+        var http = Replying(HttpStatusCode.OK, OurTransaction(status));
 
         var lookup = await PaddleTestHost.Provider(http).GetPurchaseAsync("txn-1");
 

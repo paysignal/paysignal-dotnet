@@ -191,6 +191,25 @@ internal static class PaddleEvents
         return true;
     }
 
+    /// <summary>
+    /// Whether Paddle has taken payment for a transaction and made what it bought, so that a purchase read
+    /// from it is the one its webhook raises.
+    /// </summary>
+    /// <remarks>
+    /// A transaction is <c>paid</c> once Paddle has taken payment, and <c>completed</c> about a second later,
+    /// when the buyer can already be back on the app's return page. A checkout of a recurring price gets its
+    /// <c>subscription_id</c> and <c>billing_period</c> in between, so until then it does not count: a purchase
+    /// read from it would lack both, and an app that saved it could never match the subscription's later signals.
+    /// </remarks>
+    /// <param name="transaction">The transaction payload.</param>
+    public static bool IsPaidFor(JsonElement transaction) => transaction.TextOf("status") switch
+    {
+        "completed" => true,
+        "paid" => !BuysRecurringPrice(transaction)
+            || (transaction.TextOf("subscription_id") is not null && transaction.ObjectOf("billing_period") is not null),
+        _ => false,
+    };
+
     private static PaymentSignal? ReadTransaction(
         JsonElement data, string? checkoutSigningKey, string? eventId, DateTimeOffset? occurredAt)
     {
@@ -217,19 +236,23 @@ internal static class PaddleEvents
     }
 
     // Each price the transaction bought, once, in Paddle's order.
-    private static IReadOnlyList<string> PriceIdsOf(JsonElement transaction)
-    {
-        if (transaction.ValueKind != JsonValueKind.Object
-            || !transaction.TryGetProperty("items", out var items)
-            || items.ValueKind != JsonValueKind.Array)
-            return [];
-
-        return items.EnumerateArray()
+    private static IReadOnlyList<string> PriceIdsOf(JsonElement transaction) =>
+        ItemsOf(transaction)
             .Select(item => item.ObjectOf("price")?.TextOf("id"))
             .OfType<string>()
             .Distinct(StringComparer.Ordinal)
             .ToList();
-    }
+
+    // A price that bills on a cycle is one Paddle makes a subscription for.
+    private static bool BuysRecurringPrice(JsonElement transaction) =>
+        ItemsOf(transaction).Any(item => item.ObjectOf("price")?.ObjectOf("billing_cycle") is not null);
+
+    private static IEnumerable<JsonElement> ItemsOf(JsonElement transaction) =>
+        transaction.ValueKind == JsonValueKind.Object
+        && transaction.TryGetProperty("items", out var items)
+        && items.ValueKind == JsonValueKind.Array
+            ? items.EnumerateArray()
+            : [];
 
     /// <summary>
     /// A renewal charge. The payload is a transaction, not a subscription, and the two shapes
@@ -247,21 +270,29 @@ internal static class PaddleEvents
     }
 
     /// <summary>
-    /// Whether the subscription is still set to renew, from the event's current
+    /// Whether the subscription is still set to renew, from the event's current <c>status</c> and
     /// <c>scheduled_change</c>. Reading the current value rather than a transition makes
     /// redelivery harmless, and lets a cancellation removed on Paddle's side correct itself.
     /// </summary>
+    /// <remarks>
+    /// Only an <c>active</c> or <c>trialing</c> subscription with no cancel or pause scheduled renews.
+    /// A <c>canceled</c> one carries no scheduled change, and Paddle sends its update at the same instant
+    /// as <c>subscription.canceled</c>, in either order. Read from the scheduled change alone, it would
+    /// say "renews" just after <see cref="Ended"/>. A <c>paused</c> or <c>past_due</c> one won't renew
+    /// as things stand either.
+    /// </remarks>
     private static RenewalChanged? ReadSubscriptionUpdated(JsonElement data, string? eventId, DateTimeOffset? occurredAt)
     {
         if (data.TextOf("id") is not { } subscriptionId)
             return null;
 
-        var cancelScheduled = data.ObjectOf("scheduled_change")?.TextOf("action") == "cancel";
+        var renewingStatus = data.TextOf("status") is "active" or "trialing";
+        var stopScheduled = data.ObjectOf("scheduled_change")?.TextOf("action") is "cancel" or "pause";
 
         return new RenewalChanged(
             ProviderName,
             new PaymentRefs(SubscriptionId: subscriptionId, CustomerId: data.TextOf("customer_id")),
-            WillRenew: !cancelScheduled,
+            WillRenew: renewingStatus && !stopScheduled,
             eventId,
             occurredAt);
     }

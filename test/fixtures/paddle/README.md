@@ -3,7 +3,7 @@
 Recorded in Paddle's sandbox on 2026-11-05 and 2026-11-06 (UTC), against one app's checkout, then scrubbed
 (see [`../README.md`](../README.md)). The webhook bodies are the payloads Paddle delivered to the app's
 notification destination, read back through Paddle's notifications API, or, for the simulated ones, from the
-simulator's record of what it sent. The reads are the replies to `GET /transactions/{id}`. All of them come from two subscriptions on one test customer:
+simulator's record of what it sent. The edited one is a recorded payload with one field changed by hand. The reads are the replies to `GET /transactions/{id}`. All of them come from two subscriptions on one test customer:
 
 - `sub_01m6pwn4gza4r30f330zsfe54z`, bought through the app's checkout, then renewed, cancelled and
   un-cancelled, given a new card, refunded from the dashboard, moved to another price and paused
@@ -25,8 +25,9 @@ signed, so none raises one as recorded. The SDK's tests sign them the way a chec
 | `transaction-completed-subscription-update` | `transaction.completed`, origin `subscription_update` | A change to another price through the API, prorated and charged at once. It carries the subscription's custom data, with the plan it was bought as | nothing: not a checkout's origin |
 | `subscription-updated-renewing` | `subscription.updated`, status `active`, no `scheduled_change` | A scheduled cancellation withdrawn in the customer portal | `RenewalChanged`, renewing |
 | `subscription-updated-cancel-scheduled` | `subscription.updated`, status `active`, `scheduled_change` `cancel` | Cancel at the end of the period, in the customer portal | `RenewalChanged`, not renewing |
-| `subscription-updated-canceled` | `subscription.updated`, status `canceled`, no `scheduled_change` | Cancelled at once from Paddle's dashboard. Paddle sends it at the same instant as `subscription.canceled` | `RenewalChanged`, renewing |
-| `subscription-updated-paused` | `subscription.updated`, status `paused` | Paused at once through the API | `RenewalChanged`, renewing |
+| `subscription-updated-canceled` | `subscription.updated`, status `canceled`, no `scheduled_change` | Cancelled at once from Paddle's dashboard. Paddle sends it at the same instant as `subscription.canceled` | `RenewalChanged`, not renewing |
+| `subscription-updated-paused` | `subscription.updated`, status `paused` | Paused at once through the API | `RenewalChanged`, not renewing |
+| `edited-subscription-updated-past-due` | `subscription.updated`, status `past_due` | Not recorded: `subscription-updated-paused` with `data.status` changed by hand to `past_due`, and nothing else, since the sandbox run made no failed payment | `RenewalChanged`, not renewing |
 | `subscription-canceled` | `subscription.canceled` | The cancellation above | `Ended` |
 | `adjustment-created-refund-pending` | `adjustment.created`, `refund`, `pending_approval` | A full refund made in Paddle's dashboard. Paddle marks it type `partial` | nothing |
 | `adjustment-updated-refund-approved` | `adjustment.updated`, `refund`, `approved` | The same refund, approved a minute later, still type `partial` | nothing |
@@ -34,11 +35,12 @@ signed, so none raises one as recorded. The SDK's tests sign them the way a chec
 | `simulated-adjustment-created-chargeback-reverse` | `adjustment.created`, `chargeback_reverse`, `approved` | The simulator again, set the same way, with an adjustment id of its own | `ChargebackReversed` |
 
 The simulated payloads keep the simulator's own ids (`ntfsimevt_…`, `ntfsimntf_…`) and its demo amounts and
-items, which don't match the purchase they name.
+items, which don't match the purchase they name. The edited payload keeps every id of the one it was made from,
+its `event_id` included, and its `paused_at`, which a subscription that is only past due wouldn't have.
 
 ## Reads
 
 | Case | Transaction | Returns |
 |---|---|---|
-| `get-transaction-paid` | The `subscription_update` transaction above, read while `paid`: Paddle has taken payment, and `completed` follows about a second later | not completed, and no purchase: not a checkout's origin |
+| `get-transaction-paid` | The `subscription_update` transaction above, read while `paid`: Paddle has taken payment, and `completed` follows about a second later | completed, and no purchase: not a checkout's origin |
 | `get-transaction-completed` | The same transaction a second later, `completed` | completed, and no purchase, for the same reason |

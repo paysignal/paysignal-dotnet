@@ -26,11 +26,14 @@ fixtures/
   `occurredAt`, and each signal's own fields), or the JSON string `"ignored"` for a webhook that raises
   nothing. Every `refs` field is written out, `null` when absent. Times compare by instant, so
   `2026-11-05T22:18:17.421625Z` and `2026-11-05T22:18:17.4216250Z` are the same.
-- **`.lookup.json`** is `{ "completed": …, "purchased": … }`: whether the provider has taken payment, and the
-  `Purchased` signal read from the transaction (with `eventId` and `occurredAt` null, since nothing was
-  delivered), or `null` for a transaction that did not come from one of the app's checkouts.
+- **`.lookup.json`** is `{ "completed": …, "purchased": … }`: whether the provider has taken payment and set up
+  what it bought, such as the subscription, so that `purchased` carries everything the webhook's `Purchased`
+  will; and the `Purchased` signal read from the transaction (with `eventId` and `occurredAt` null, since
+  nothing was delivered), or `null` for a transaction that did not come from one of the app's checkouts.
 - A case name starting with `simulated-` was sent by the provider's webhook simulator, for an event its sandbox
   can't make. The provider's README says how each was made.
+- A case name starting with `edited-` is a recorded payload with one field changed by hand, for a state the
+  sandbox run didn't reach. The provider's README names the payload it came from and the field.
 
 ## Scrubbing
 
