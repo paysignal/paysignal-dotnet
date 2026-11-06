@@ -84,8 +84,9 @@ internal static class AdminEndpoints
             return;
         }
 
-        // Read once: the page differs by nothing but the prefix and the options, both fixed by now.
-        var page = RenderPage(root, admin);
+        // Read once, with everything fixed by now filled in. The app's path base is not: it is the
+        // request's, so the page's base and its link back to the app are filled in on each request.
+        var page = RenderPage(admin);
         var accessCheck = admin.AccessCheck;
 
         // Anonymous so an app-wide fallback policy cannot refuse the page before it loads, or answer the
@@ -98,8 +99,8 @@ internal static class AdminEndpoints
         // The same page for every path below the root, so a deep link survives a reload. Never cached:
         // it carries the version the asset URLs are keyed on, and a stale copy would point at assets a
         // newer release has replaced.
-        area.MapGet("", () => PageResult(page)).AddEndpointFilter(NoStoreFilterAsync);
-        area.MapGet("{**path}", () => PageResult(page)).AddEndpointFilter(NoStoreFilterAsync);
+        area.MapGet("", (HttpRequest request) => PageResult(page, request, root)).AddEndpointFilter(NoStoreFilterAsync);
+        area.MapGet("{**path}", (HttpRequest request) => PageResult(page, request, root)).AddEndpointFilter(NoStoreFilterAsync);
 
         // The literal "assets" segment outranks the catch-all above, whatever the order they are
         // declared in. {version} only makes the URL change per release; nothing reads it.
@@ -128,12 +129,12 @@ internal static class AdminEndpoints
     // ── Page and assets ──────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// The embedded page with its placeholders filled in. The version goes in twice: URL-escaped in the
-    /// asset paths, and plain in the element's version attribute, which is shown to a person — the
-    /// escaped form would show a git build's "+" as "%2B". Everything that lands in an attribute is
-    /// HTML-encoded.
+    /// The embedded page with the placeholders that are the same on every request filled in. The version
+    /// goes in twice: URL-escaped in the asset paths, and plain in the element's version attribute, which
+    /// is shown to a person — the escaped form would show a git build's "+" as "%2B". Everything that
+    /// lands in an attribute is HTML-encoded.
     /// </summary>
-    private static string? RenderPage(string root, AdminOptions admin)
+    private static string? RenderPage(AdminOptions admin)
     {
         using var stream = ResourceAssembly.GetManifestResourceStream(ResourceRoot + "index.html");
         if (stream is null)
@@ -141,15 +142,28 @@ internal static class AdminEndpoints
 
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd()
-            .Replace("%ADMIN_BASE%", WebUtility.HtmlEncode(root + "/"))
             .Replace("%ADMIN_VERSION%", Uri.EscapeDataString(AdminVersion))
             .Replace("%ADMIN_VERSION_PLAIN%", WebUtility.HtmlEncode(AdminVersion))
             .Replace("%ADMIN_TOKEN_URL%", WebUtility.HtmlEncode(admin.TokenUrl ?? string.Empty))
             .Replace("%ADMIN_TOKEN_FIELD%", WebUtility.HtmlEncode(admin.TokenField));
     }
 
-    private static IResult PageResult(string? page) =>
-        page is null ? Results.NotFound() : Results.Content(page, "text/html; charset=utf-8");
+    /// <summary>
+    /// The page for one request: its base is the area's root under the request's path base, as an app
+    /// behind <c>UsePathBase</c> serves it, and so is its link back to the app. The page resolves every
+    /// API and asset URL against that base.
+    /// </summary>
+    private static IResult PageResult(string? page, HttpRequest request, string root)
+    {
+        if (page is null)
+            return Results.NotFound();
+
+        var pathBase = request.PathBase.ToUriComponent();
+        var html = page
+            .Replace("%ADMIN_BASE%", WebUtility.HtmlEncode(pathBase + root + "/"))
+            .Replace("%ADMIN_APP_ROOT%", WebUtility.HtmlEncode(pathBase + "/"));
+        return Results.Content(html, "text/html; charset=utf-8");
+    }
 
     private static IResult ServeAsset(string path)
     {
