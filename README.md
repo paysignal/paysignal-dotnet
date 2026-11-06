@@ -287,11 +287,11 @@ Ids and codes only, as in the log lines: never the body, a signature, an email o
 failure is kept as its exception's type, never its message. A rejected delivery keeps no event id, since
 its body is unverified and is not read.
 
-A delivery that fails outside the handlers is kept as `handler-failed` too: when reading the event throws, an
-app's own dispatcher throws, or the request is cancelled while the handlers run. Its detail names the
-exception's type, never its message, and the entry keeps what was read before it: the event, the signal, the
-payment's ids and any links. The exception then goes on to the host, which answers 500, and the provider
-redelivers.
+A delivery that fails outside the handlers is kept as `handler-failed` too: when reading the event throws or
+fails, as when a read from the provider it needs is refused, an app's own dispatcher throws, or the request is
+cancelled while the event is read or its handlers run. Its detail names the exception's type, never its
+message, and the entry keeps what was read before it: the event, the signal, the payment's ids and any links.
+The exception then goes on to the host, which answers 500, and the provider redelivers.
 
 A failed log write is logged as an error and never changes the webhook's answer: the provider must not
 redeliver an event because the log failed. The write is made before the answer, not after it, since a host that
@@ -444,7 +444,7 @@ from the log alone. It logs ids and codes: never the body, a signature, an email
 | Information | `paddle Purchased evt_… txn=… sub=…: no handler is registered for it.` | A signal was raised and the app registered nothing for it. |
 | Error | `paddle Purchased evt_… txn=… sub=…: MyHandler failed.`, with the exception | A handler threw, a timeout of its own included. The handlers after it still run. The webhook answers 500 and Paddle redelivers. |
 | Error | `paddle webhook evt_… failed: HttpRequestException was thrown while the delivery was read or dispatched, so the provider will deliver it again.`, with the exception | Reading the event or an app's own dispatcher threw, or a read the event needed failed, as when Paddle refuses the read of a refunded transaction (`PaySignalException`, whose message names the permission on a 403). The delivery is logged as `handler-failed`, and the exception goes on to the host, which answers 500. With no event read yet, there is no `evt_…`. |
-| Warning | `paddle webhook evt_… failed: The request was cancelled before the delivery finished, so the provider will deliver it again.`, with the exception | The request was cancelled while the handlers ran, as when the provider hangs up. The handlers after it don't run. The delivery is logged as `handler-failed`. |
+| Warning | `paddle webhook evt_… failed: The request was cancelled before the delivery finished, so the provider will deliver it again.`, with the exception | The request was cancelled while the event was read, as during a refund's read of its transaction, or while the handlers ran, as when the provider hangs up. No handler runs after it. The delivery is logged as `handler-failed`. |
 | Warning | `Rejected paddle webhook (Mismatch): …` | Verification failed. The reason is `SecretNotConfigured`, `NoSignature`, `Malformed`, `Stale` or `Mismatch`. |
 | Warning | `Webhook addressed to stripe, which is not a registered provider.` | The route named a provider that is not registered. |
 | Warning | `Refused a paddle webhook larger than MaxWebhookBodyBytes (262144 bytes), not read in full or verified.` | The body was over the limit. The route answers 413, and the delivery log has no entry for it. |

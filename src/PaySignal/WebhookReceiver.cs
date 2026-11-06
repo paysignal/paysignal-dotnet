@@ -110,9 +110,9 @@ internal sealed class WebhookReceiver(
             });
         }
         // Anything that escapes: a provider whose read throws or failed, an app's own dispatcher, or the
-        // request cancelled while the handlers ran. The exception goes on to the host, which answers 500, and the
-        // provider delivers the event again. Without the entry and the line, the attempt would leave no
-        // trace on this side, and the log exists for exactly that.
+        // request cancelled while the event was read or the handlers ran. The exception goes on to the host,
+        // which answers 500, and the provider delivers the event again. Without the entry and the line, the
+        // attempt would leave no trace on this side, and the log exists for exactly that.
         catch (Exception exception)
         {
             var failed = Failed(entry, exception, cancellationToken);
