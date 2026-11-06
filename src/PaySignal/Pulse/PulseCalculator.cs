@@ -46,15 +46,16 @@ internal static class PulseCalculator
     /// <summary>
     /// Lag over each event's first attempt in the window. A retry after a handler failed, or a replay from the
     /// provider's dashboard, arrives hours after the event happened; counted, it would read as hours of
-    /// delivery lag that never happened.
+    /// delivery lag that never happened. The window is all the log is read for, so a replay of an event whose
+    /// first attempt is older than the window still counts, from the replay.
     /// </summary>
     private static PulseLag? LagOf(IReadOnlyList<WebhookLogEntry> entries)
     {
         var lagSeconds = entries
             .Where(e => e.OccurredAt is not null)
             .GroupBy(e => (e.Provider, Event: e.EventId ?? e.Id))
-            .Select(attempts => attempts.MinBy(e => e.ReceivedAt)!)
-            .Select(first => (first.ReceivedAt - first.OccurredAt!.Value).TotalSeconds)
+            .Select(attempts => attempts.OrderBy(e => e.ReceivedAt).First())
+            .Select(first => (first.ReceivedAt - first.OccurredAt!.Value).TotalSeconds)   // Only entries with one were kept.
             .Where(seconds => seconds >= 0)
             .Order()
             .ToList();

@@ -16,11 +16,11 @@ internal sealed class PaddleTestEventSender : IProviderTestEventSender
     internal const string WritePermission = "notification_simulation.write";
     internal const string ReadPermission = "notification_simulation.read";
 
-    private static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(750);
-
     // The delivery status for a test event that was sent, but whose result Paddle could not be asked for.
     internal const string UnknownStatus = "unknown";
+
+    private static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(750);
 
     private readonly PaddleOptions _options;
     private readonly PaddleApiClient _api;

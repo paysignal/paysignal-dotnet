@@ -164,12 +164,18 @@ internal sealed class DynamoWebhookLog : IWebhookLog, IWebhookLogReader
     {
         DeliveryFilterKind.Link when filter.LinkId is null => $"link#{filter.Value}",
         DeliveryFilterKind.Link => $"link#{filter.Value}#{filter.LinkId}",
-        DeliveryFilterKind.Event => IdPartition("event", filter.Provider!, filter.Value!),
-        DeliveryFilterKind.Transaction => IdPartition("transaction", filter.Provider!, filter.Value!),
-        DeliveryFilterKind.Subscription => IdPartition("subscription", filter.Provider!, filter.Value!),
-        DeliveryFilterKind.Customer => IdPartition("customer", filter.Provider!, filter.Value!),
+        DeliveryFilterKind.Event => IdPartition("event", filter),
+        DeliveryFilterKind.Transaction => IdPartition("transaction", filter),
+        DeliveryFilterKind.Subscription => IdPartition("subscription", filter),
+        DeliveryFilterKind.Customer => IdPartition("customer", filter),
         _ => throw new ArgumentOutOfRangeException(nameof(filter), filter.Kind, "Not a filter that reads a single partition."),
     };
+
+    // DeliveryFilter makes an id filter only with both a provider and an id, so neither is ever missing here.
+    private static string IdPartition(string kind, DeliveryFilter filter) =>
+        filter is { Provider: { } provider, Value: { } id }
+            ? IdPartition(kind, provider, id)
+            : throw new ArgumentException($"A {kind} filter names no provider or no id.", nameof(filter));
 
     private static string AllPartition(DateTime month) => $"all#{MonthText(month)}";
 

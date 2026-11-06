@@ -16,13 +16,13 @@ internal sealed class PaddleReconciliationCheck : IProviderReconciliationCheck
     internal const string EventsPermission = "notification.read";
     internal const string NotificationsPermission = "notification.read";
 
-    // Paddle retains both for 90 days; a week is enough to catch a stuck destination without a call this
-    // big becoming the norm on every page load.
-    internal static readonly TimeSpan Window = TimeSpan.FromDays(7);
-
     // Paddle's default, asked for by name: a list cut at the page cap then lacks only its oldest entries, so
     // what is newer than the last one read can still be compared.
     private const string NewestFirst = "id[DESC]";
+
+    // Paddle retains both for 90 days; a week is enough to catch a stuck destination without a call this
+    // big becoming the norm on every page load.
+    internal static readonly TimeSpan Window = TimeSpan.FromDays(7);
 
     // An event that happened moments ago may not have a notification yet, and a notification Paddle just
     // marked delivered may not have reached this app's log yet: both are normal, not a mismatch.
