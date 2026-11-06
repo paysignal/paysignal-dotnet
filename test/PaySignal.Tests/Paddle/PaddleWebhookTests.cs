@@ -5,8 +5,8 @@ using PaySignal.Tests.Paddle.TestSupport;
 namespace PaySignal.Tests.Paddle;
 
 /// <summary>
-/// What each Paddle event becomes. The payloads are shaped on what Paddle sends, and hand-written:
-/// they are the cases to check, and recorded sandbox payloads should join them.
+/// What each Paddle event becomes. The payloads are shaped on what Paddle sends, and hand-written, to
+/// reach the edge cases one field at a time; <see cref="PaddleFixtureTests"/> checks real, recorded ones.
 /// </summary>
 public class PaddleWebhookTests
 {

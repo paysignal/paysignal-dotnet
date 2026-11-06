@@ -1,0 +1,20 @@
+{
+    "signal": "Purchased",
+    "provider": "paddle",
+    "subject": "scrub-subject-fb34546a03fa",
+    "plan": "professional",
+    "appData": {
+        "account_id": "00000000-0000-4000-8000-08cb0371d9c6",
+        "product_id": "lpdf",
+        "context_name": "test november"
+    },
+    "termEndsAt": "2026-11-05T22:58:46.721Z",
+    "refs": {
+        "transactionId": "txn_01m6py0z8qq05c6db479hs07t6",
+        "subscriptionId": "sub_01m6pwn4gza4r30f330zsfe54z",
+        "customerId": "ctm_01scrub6ff868517abeef4939c",
+        "adjustmentId": null
+    },
+    "eventId": "evt_01m6pzcqc0pg8rtx9fq4qakydw",
+    "occurredAt": "2026-11-05T23:06:06.592855Z"
+}

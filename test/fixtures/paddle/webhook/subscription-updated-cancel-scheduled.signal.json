@@ -1,0 +1,13 @@
+{
+    "signal": "RenewalChanged",
+    "provider": "paddle",
+    "willRenew": false,
+    "refs": {
+        "transactionId": null,
+        "subscriptionId": "sub_01m6pwn4gza4r30f330zsfe54z",
+        "customerId": "ctm_01scrub6ff868517abeef4939c",
+        "adjustmentId": null
+    },
+    "eventId": "evt_01m6pz6jnb8gy0hc8h2b8ak2bt",
+    "occurredAt": "2026-11-05T23:02:45.163628Z"
+}

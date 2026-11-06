@@ -26,4 +26,9 @@
     <ProjectReference Include="..\..\src\PaySignal\PaySignal.csproj" />
   </ItemGroup>
 
+  <!-- The recorded provider payloads: a frozen copy of the main repo's spec/fixtures (see the README's Build). -->
+  <ItemGroup>
+    <None Include="..\fixtures\**\*" LinkBase="fixtures" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

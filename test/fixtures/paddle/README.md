@@ -1,0 +1,41 @@
+# Paddle fixtures
+
+Recorded in Paddle's sandbox on 2026-11-05 and 2026-11-06 (UTC), against one app's checkout, then scrubbed
+(see [`../README.md`](../README.md)). The webhook bodies are the payloads Paddle delivered to the app's
+notification destination, read back through Paddle's notifications API, or, for the simulated ones, from the
+simulator's record of what it sent. The reads are the replies to `GET /transactions/{id}`. All of them come from two subscriptions on one test customer:
+
+- `sub_01m6pwn4gza4r30f330zsfe54z`, bought through the app's checkout, then renewed, cancelled and
+  un-cancelled, given a new card, refunded from the dashboard, moved to another price and paused
+- `sub_01m6px65d1ddjx8twyscxwwhg8`, bought from a checkout opened in the browser, then cancelled at once
+
+"Raises" is what the SDKs do today; it is in the `.signal.json` or `.lookup.json` beside each payload.
+
+## Webhooks
+
+| Case | Event | How it was made | Raises |
+|---|---|---|---|
+| `transaction-completed-api` | `transaction.completed`, origin `api` | A checkout the app created through the API, paid in Paddle's overlay with a test card | `Purchased` |
+| `transaction-completed-web` | `transaction.completed`, origin `web` | A checkout opened from Paddle.js in the browser, with the page's client token and the custom data set in the browser (plan `enterprise`, for the price the other checkout bought as `professional`) | `Purchased` |
+| `transaction-completed-subscription-recurring` | `transaction.completed`, origin `subscription_recurring` | The renewal charge, after the subscription's next billing date was moved forward through the API | `Renewed` |
+| `transaction-completed-subscription-payment-method-change` | `transaction.completed`, origin `subscription_payment_method_change` | A card change in Paddle's customer portal: a transaction of zero that carries the subscription's custom data | `Purchased` |
+| `transaction-completed-subscription-update` | `transaction.completed`, origin `subscription_update` | A change to another price through the API, prorated and charged at once. It carries the subscription's custom data, with the plan it was bought as | `Purchased` |
+| `subscription-updated-renewing` | `subscription.updated`, status `active`, no `scheduled_change` | A scheduled cancellation withdrawn in the customer portal | `RenewalChanged`, renewing |
+| `subscription-updated-cancel-scheduled` | `subscription.updated`, status `active`, `scheduled_change` `cancel` | Cancel at the end of the period, in the customer portal | `RenewalChanged`, not renewing |
+| `subscription-updated-canceled` | `subscription.updated`, status `canceled`, no `scheduled_change` | Cancelled at once from Paddle's dashboard. Paddle sends it at the same instant as `subscription.canceled` | `RenewalChanged`, renewing |
+| `subscription-updated-paused` | `subscription.updated`, status `paused` | Paused at once through the API | `RenewalChanged`, renewing |
+| `subscription-canceled` | `subscription.canceled` | The cancellation above | `Ended` |
+| `adjustment-created-refund-pending` | `adjustment.created`, `refund`, `pending_approval` | A full refund made in Paddle's dashboard. Paddle marks it type `partial` | nothing |
+| `adjustment-updated-refund-approved` | `adjustment.updated`, `refund`, `approved` | The same refund, approved a minute later, still type `partial` | nothing |
+| `simulated-adjustment-created-chargeback` | `adjustment.created`, `chargeback`, `approved` | Paddle's webhook simulator, since the sandbox can't make a chargeback: its demo adjustment with `action`, `status` `approved`, `type` `full` and the ids of the `api` purchase set | `ChargedBack` |
+| `simulated-adjustment-created-chargeback-reverse` | `adjustment.created`, `chargeback_reverse`, `approved` | The simulator again, set the same way, with an adjustment id of its own | `ChargebackReversed` |
+
+The simulated payloads keep the simulator's own ids (`ntfsimevt_…`, `ntfsimntf_…`) and its demo amounts and
+items, which don't match the purchase they name.
+
+## Reads
+
+| Case | Transaction | Returns |
+|---|---|---|
+| `get-transaction-paid` | The `subscription_update` transaction above, read while `paid`: Paddle has taken payment, and `completed` follows about a second later | not completed, with its `Purchased` |
+| `get-transaction-completed` | The same transaction a second later, `completed` | completed, with its `Purchased` |

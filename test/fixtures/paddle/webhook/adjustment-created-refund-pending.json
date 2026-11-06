@@ -1,0 +1,62 @@
+{
+    "data": {
+        "id": "adj_01m6pzjq74t1zkahpyg0zvt2ch",
+        "type": "partial",
+        "items": [
+            {
+                "id": "adjitm_01m6pzjq74t1zkahpyg191pfdc",
+                "type": "full",
+                "amount": "32292",
+                "totals": {
+                    "tax": "2392",
+                    "total": "32292",
+                    "subtotal": "29900"
+                },
+                "item_id": "txnitm_01m6pwmcjffvjken52m50spqgx",
+                "proration": null
+            }
+        ],
+        "action": "refund",
+        "reason": "No longer needed",
+        "status": "pending_approval",
+        "totals": {
+            "fee": "1665",
+            "tax": "2392",
+            "total": "32292",
+            "earnings": "28235",
+            "subtotal": "29900",
+            "retained_fee": "0",
+            "currency_code": "USD"
+        },
+        "created_at": "2026-11-05T23:09:23.056025Z",
+        "updated_at": "2026-11-05T23:09:23.056025Z",
+        "customer_id": "ctm_01scrub6ff868517abeef4939c",
+        "currency_code": "USD",
+        "payout_totals": {
+            "fee": "1665",
+            "tax": "2392",
+            "total": "32292",
+            "earnings": "28235",
+            "subtotal": "29900",
+            "retained_fee": "0",
+            "currency_code": "USD"
+        },
+        "tax_rates_used": [
+            {
+                "totals": {
+                    "tax": "2392",
+                    "total": "32292",
+                    "subtotal": "29900"
+                },
+                "tax_rate": "0.08"
+            }
+        ],
+        "transaction_id": "txn_01m6pwkxz4hv5a873wdsdb5j3n",
+        "subscription_id": "sub_01m6pwn4gza4r30f330zsfe54z",
+        "credit_applied_to_balance": null
+    },
+    "event_id": "evt_01m6pzjq7ktd6t7jra6epb0g5x",
+    "event_type": "adjustment.created",
+    "occurred_at": "2026-11-05T23:09:23.059856Z",
+    "notification_id": "ntf_01m6pzjqjdd7b63qntwkwq0wtj"
+}
