@@ -32,6 +32,14 @@ internal static class AdminEndpoints
     // The longest id a filter or cursor may carry; longer is not an id any provider or app hands out.
     private const int MaxQueryValueLength = 200;
 
+    /// <summary>
+    /// The header the admin page sends on every call that changes something. A page on another origin
+    /// cannot send a custom header without the browser asking this app first (a CORS preflight), so a
+    /// forged form post or a plain cross-site fetch never carries it. <c>Sec-Fetch-Site</c> would not do:
+    /// browsers send it only to secure origins, so an app served over plain http would get no protection.
+    /// </summary>
+    internal const string AdminHeader = "X-PaySignal-Admin";
+
     private static readonly Assembly ResourceAssembly = typeof(AdminEndpoints).Assembly;
 
     // The page's own contract, not the app's: an app that set PascalCase names or numeric enums for its
@@ -113,7 +121,8 @@ internal static class AdminEndpoints
             GetPulseAsync(context, cancellationToken));
         api.MapGet("test-events", (HttpContext context) => ListTestEventsAsync(context));
         api.MapPost("test-events", (HttpContext context, CancellationToken cancellationToken) =>
-            SendTestEventAsync(context, prefix, cancellationToken));
+                SendTestEventAsync(context, prefix, cancellationToken))
+            .AddEndpointFilter(RequireAdminCallFilterAsync);
     }
 
     // ── Page and assets ──────────────────────────────────────────────────────────────────────────────
@@ -302,6 +311,10 @@ internal static class AdminEndpoints
     /// <summary>Fires one simulated event at this app's destination and waits briefly for the provider's own verdict on it.</summary>
     private static async Task<IResult> SendTestEventAsync(HttpContext context, string prefix, CancellationToken cancellationToken)
     {
+        // Checked rather than left to ReadFromJsonAsync, which throws on any other type and so answers 500.
+        if (!context.Request.HasJsonContentType())
+            return Status("json_required", StatusCodes.Status415UnsupportedMediaType);
+
         TestEventRequest? body;
         try
         {
@@ -406,6 +419,19 @@ internal static class AdminEndpoints
         return http.User.Identity?.IsAuthenticated == true
             ? Status("forbidden", StatusCodes.Status403Forbidden)
             : Status("sign_in_required", StatusCodes.Status401Unauthorized);
+    }
+
+    /// <summary>
+    /// On every call that changes something, after AllowAccess: refuses one without <see cref="AdminHeader"/>,
+    /// which only the admin page itself sends.
+    /// </summary>
+    private static async ValueTask<object?> RequireAdminCallFilterAsync(
+        EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        if (!context.HttpContext.Request.Headers.ContainsKey(AdminHeader))
+            return Status("admin_header_required", StatusCodes.Status400BadRequest);
+
+        return await next(context);
     }
 
     // ── Headers ──────────────────────────────────────────────────────────────────────────────────────

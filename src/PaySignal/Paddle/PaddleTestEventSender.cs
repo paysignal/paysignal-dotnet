@@ -19,6 +19,9 @@ internal sealed class PaddleTestEventSender : IProviderTestEventSender
     private static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(750);
 
+    // The delivery status for a test event that was sent, but whose result Paddle could not be asked for.
+    internal const string UnknownStatus = "unknown";
+
     private readonly PaddleOptions _options;
     private readonly PaddleApiClient _api;
     private readonly TimeProvider _time;
@@ -50,17 +53,9 @@ internal sealed class PaddleTestEventSender : IProviderTestEventSender
             settings = await _api.ListAsync("/notification-settings", "list the notification destinations", PaddleSetupCheck.ListPermission, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (PaySignalException exception)
+        catch (Exception exception) when (FailureOf(exception, cancellationToken) is { } failure)
         {
-            return new TestEventResult(false, exception.Message, null, null);
-        }
-        catch (HttpRequestException exception)
-        {
-            return new TestEventResult(false, $"Could not reach Paddle: {exception.Message}", null, null);
-        }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return new TestEventResult(false, "Paddle did not answer in time. Try again shortly.", null, null);
+            return new TestEventResult(false, failure, null, null);
         }
 
         var mine = settings
@@ -91,9 +86,9 @@ internal sealed class PaddleTestEventSender : IProviderTestEventSender
             simulation = await _api.SendAsync(HttpMethod.Post, "/simulations", body, "create a test event", WritePermission, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (PaySignalException exception)
+        catch (Exception exception) when (FailureOf(exception, cancellationToken) is { } failure)
         {
-            return new TestEventResult(false, exception.Message, null, null);
+            return new TestEventResult(false, failure, null, null);
         }
 
         var simulationId = simulation.TextOf("id");
@@ -109,6 +104,11 @@ internal sealed class PaddleTestEventSender : IProviderTestEventSender
         catch (PaySignalException exception)
         {
             return new TestEventResult(false, exception.Message, null, null);
+        }
+        catch (Exception exception) when (FailureOf(exception, cancellationToken) is { } failure)
+        {
+            // The request may have reached Paddle, which would then have run it.
+            return new TestEventResult(false, $"{failure} It may have been sent all the same: check Deliveries before sending another.", null, null);
         }
 
         var runId = run.TextOf("id");
@@ -131,9 +131,11 @@ internal sealed class PaddleTestEventSender : IProviderTestEventSender
                     $"/simulations/{simulationId}/runs/{runId}/events", "check the test event's result", ReadPermission, cancellationToken)
                     .ConfigureAwait(false);
             }
-            catch (PaySignalException exception)
+            catch (Exception exception) when (FailureOf(exception, cancellationToken) is { } failure)
             {
-                return new TestEventResult(false, exception.Message, null, null);
+                // Paddle has run it by now, so it was sent. A retry would send another, not ask again.
+                return new TestEventResult(
+                    true, $"Sent, but its result could not be read. {failure} Check Deliveries rather than sending another.", null, UnknownStatus);
             }
 
             var runEvent = events.Count > 0 ? events[0] : (JsonElement?)null;
@@ -162,6 +164,19 @@ internal sealed class PaddleTestEventSender : IProviderTestEventSender
             await Task.Delay(PollInterval, _time, cancellationToken).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// Words for a call that failed in a way a person can act on: Paddle refused it, could not be reached, or
+    /// did not answer in time. Null for anything else, the request's own cancellation included, which then
+    /// propagates.
+    /// </summary>
+    private static string? FailureOf(Exception exception, CancellationToken cancellationToken) => exception switch
+    {
+        PaySignalException refused => refused.Message,
+        HttpRequestException unreachable => $"Could not reach Paddle: {unreachable.Message}",
+        TaskCanceledException when !cancellationToken.IsCancellationRequested => "Paddle did not answer in time.",
+        _ => null,
+    };
 
     private static string? ResponseCodeOf(JsonElement runEvent)
     {
