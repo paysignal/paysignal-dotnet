@@ -14,6 +14,15 @@ internal static class PaddleEvents
     // The keys the library stamps into custom_data itself. Everything else in there is the app's.
     public const string SubjectKey = "subject";
     public const string PlanKey = "plan";
+    public const string SignatureKey = "signature";
+
+    /// <summary>The <c>custom_data</c> keys PaySignal stamps itself, which the app's own data may not use.</summary>
+    public static readonly IReadOnlyList<string> ReservedKeys = [SubjectKey, PlanKey, SignatureKey];
+
+    // The origins of a transaction a checkout makes: one opened from Paddle.js, or one the app created through
+    // the API. Paddle copies a subscription's custom_data onto the transactions it makes for that subscription
+    // itself (a card change, a proration, a one-off charge), so only these two are ever a new purchase.
+    private static readonly string[] CheckoutOrigins = ["web", "api"];
 
     /// <summary>
     /// The events <see cref="Read"/> turns into signals: the ones a notification destination must be
@@ -33,7 +42,8 @@ internal static class PaddleEvents
     /// lacks the fields it needs to be acted on.
     /// </summary>
     /// <param name="root">The parsed body.</param>
-    public static PaymentSignal? Read(JsonElement root)
+    /// <param name="checkoutSigningKey">The key the app's checkouts are signed with, which a purchase must verify against.</param>
+    public static PaymentSignal? Read(JsonElement root, string? checkoutSigningKey)
     {
         if (root.ObjectOf("data") is not { } data)
             return null;
@@ -43,7 +53,7 @@ internal static class PaddleEvents
 
         return root.TextOf("event_type") switch
         {
-            "transaction.completed" => ReadTransaction(data, eventId, occurredAt),
+            "transaction.completed" => ReadTransaction(data, checkoutSigningKey, eventId, occurredAt),
 
             // Where a customer switching off renewal actually shows up. subscription.canceled does
             // not arrive until the term ends, up to a year later, so without this an app keeps
@@ -66,7 +76,8 @@ internal static class PaddleEvents
     /// never anything of the buyer's.
     /// </summary>
     /// <param name="root">The parsed body.</param>
-    public static string WhyIgnored(JsonElement root)
+    /// <param name="checkoutSigningKey">The key <see cref="Read"/> was given.</param>
+    public static string WhyIgnored(JsonElement root, string? checkoutSigningKey)
     {
         var eventType = root.TextOf("event_type");
         var label = $"{eventType ?? "(no event_type)"} {root.TextOf("event_id") ?? "(no event_id)"}";
@@ -78,8 +89,8 @@ internal static class PaddleEvents
         {
             "transaction.completed" when data.TextOf("origin") == "subscription_recurring" =>
                 "a renewal that names no subscription_id or no billing_period.ends_at.",
-            "transaction.completed" =>
-                $"its custom_data does not carry both {SubjectKey} and {PlanKey}, so it did not come from a PaySignal checkout.",
+            "transaction.completed" when !TryReadPurchase(data, checkoutSigningKey, null, null, out _, out var whyNot) => whyNot,
+            "transaction.completed" => "it is a purchase, so nothing kept it from raising Purchased.",
             "subscription.updated" or "subscription.canceled" =>
                 "it names no subscription id.",
             "adjustment.created" or "adjustment.updated" =>
@@ -97,33 +108,69 @@ internal static class PaddleEvents
     /// they must read a payload identically, or a renewal would reactivate or duplicate depending
     /// on which won. One reader means they cannot disagree.
     /// </summary>
-    /// <returns>
-    /// False for a transaction that did not come from one of the app's checkouts: it carries no
-    /// subject and plan, which is what the library stamps into <c>custom_data</c>.
-    /// </returns>
+    /// <remarks>
+    /// <c>custom_data</c> is set by whoever opens the checkout, and Paddle.js opens one for any price with
+    /// any data, so it is taken only with the signature <c>CreateCheckoutAsync</c> stamped on it. That
+    /// signature covers the subject, the plan, the app data and the price, so a value changed or added in
+    /// the browser, or a payment for another price, fails it.
+    /// </remarks>
+    /// <param name="transaction">The transaction payload.</param>
+    /// <param name="checkoutSigningKey">The key the app's checkouts are signed with.</param>
+    /// <param name="eventId">The event that delivered it, or null when it was read by id.</param>
+    /// <param name="occurredAt">When that event happened, or null on the same terms.</param>
+    /// <param name="purchase">The purchase, when it is one.</param>
+    /// <param name="whyNot">
+    /// When it is not, why, in words for the log: Paddle's own words and the setting's name only, never
+    /// anything from <c>custom_data</c>.
+    /// </param>
+    /// <returns>True when the transaction is a purchase from one of the app's own checkouts.</returns>
     public static bool TryReadPurchase(
         JsonElement transaction,
+        string? checkoutSigningKey,
         string? eventId,
         DateTimeOffset? occurredAt,
-        [NotNullWhen(true)] out Purchased? purchase)
+        [NotNullWhen(true)] out Purchased? purchase,
+        [NotNullWhen(false)] out string? whyNot)
     {
         purchase = null;
 
-        if (transaction.ObjectOf("custom_data") is not { } customData)
-            return false;
-
-        var subject = customData.TextOf(SubjectKey);
-        var plan = customData.TextOf(PlanKey);
-        if (subject is null || plan is null)
-            return false;
-
-        var appData = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var property in customData.EnumerateObject())
+        // First, since a subscription's own transactions carry its custom_data, signature and all.
+        var origin = transaction.TextOf("origin");
+        if (origin is null || !CheckoutOrigins.Contains(origin, StringComparer.Ordinal))
         {
-            if (property.Name is SubjectKey or PlanKey || property.Value.ValueKind != JsonValueKind.String)
-                continue;
+            whyNot = $"its origin is {origin ?? "missing"}, not a checkout (web or api), so it is not a new purchase.";
+            return false;
+        }
 
-            appData[property.Name] = property.Value.GetString() ?? string.Empty;
+        var customData = transaction.ObjectOf("custom_data");
+        var subject = customData?.TextOf(SubjectKey);
+        var plan = customData?.TextOf(PlanKey);
+        if (customData is not { } stamped || subject is null || plan is null)
+        {
+            whyNot = $"its custom_data does not carry both {SubjectKey} and {PlanKey}, so it did not come from a PaySignal checkout.";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(checkoutSigningKey))
+        {
+            whyNot = "CheckoutSigningKey is not set, so the purchase cannot be verified.";
+            return false;
+        }
+
+        if (stamped.TextOf(SignatureKey) is not { } signature)
+        {
+            whyNot = $"its custom_data carries no {SignatureKey}, so it did not come from a checkout this app signed: "
+                + "it was opened in the browser, or made before checkouts were signed.";
+            return false;
+        }
+
+        var appData = AppDataOf(stamped);
+        var priceIds = PriceIdsOf(transaction);
+        if (!priceIds.Any(priceId => CheckoutSignature.Verifies(signature, checkoutSigningKey, priceId, subject, plan, appData)))
+        {
+            whyNot = $"its {SignatureKey} does not verify with this app's CheckoutSigningKey against its custom_data and the prices "
+                + "it bought: the custom_data was changed after checkout, it paid for another price, or it was signed with another key.";
+            return false;
         }
 
         purchase = new Purchased(
@@ -136,16 +183,52 @@ internal static class PaddleEvents
             // any length an app computes. Absent on a one-off transaction.
             TermEndsAt: transaction.ObjectOf("billing_period")?.TimeOf("ends_at"),
             EventId: eventId,
-            OccurredAt: occurredAt);
+            OccurredAt: occurredAt)
+        {
+            PriceIds = priceIds,
+        };
+        whyNot = null;
         return true;
     }
 
-    private static PaymentSignal? ReadTransaction(JsonElement data, string? eventId, DateTimeOffset? occurredAt)
+    private static PaymentSignal? ReadTransaction(
+        JsonElement data, string? checkoutSigningKey, string? eventId, DateTimeOffset? occurredAt)
     {
         if (data.TextOf("origin") == "subscription_recurring")
             return ReadRenewal(data, eventId, occurredAt);
 
-        return TryReadPurchase(data, eventId, occurredAt, out var purchase) ? purchase : null;
+        return TryReadPurchase(data, checkoutSigningKey, eventId, occurredAt, out var purchase, out _) ? purchase : null;
+    }
+
+    // The app's own keys: every text value but the ones PaySignal stamps. A value that is not text never
+    // came from CreateCheckoutAsync, which takes text only, so it is neither app data nor signed.
+    private static Dictionary<string, string> AppDataOf(JsonElement customData)
+    {
+        var appData = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var property in customData.EnumerateObject())
+        {
+            if (ReservedKeys.Contains(property.Name, StringComparer.Ordinal) || property.Value.ValueKind != JsonValueKind.String)
+                continue;
+
+            appData[property.Name] = property.Value.GetString() ?? string.Empty;
+        }
+
+        return appData;
+    }
+
+    // Each price the transaction bought, once, in Paddle's order.
+    private static IReadOnlyList<string> PriceIdsOf(JsonElement transaction)
+    {
+        if (transaction.ValueKind != JsonValueKind.Object
+            || !transaction.TryGetProperty("items", out var items)
+            || items.ValueKind != JsonValueKind.Array)
+            return [];
+
+        return items.EnumerateArray()
+            .Select(item => item.ObjectOf("price")?.TextOf("id"))
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
     }
 
     /// <summary>

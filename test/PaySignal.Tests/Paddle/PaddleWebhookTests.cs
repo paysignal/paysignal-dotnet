@@ -12,7 +12,8 @@ public class PaddleWebhookTests
 {
     // ── Purchases ─────────────────────────────────────────────────────────────
 
-    private const string FirstPurchase = """
+    // A purchase as Paddle delivers a checkout made by CreateCheckoutAsync, before its custom_data is signed.
+    private const string FirstPurchaseUnsigned = """
         {
           "event_id": "evt_1",
           "event_type": "transaction.completed",
@@ -24,6 +25,7 @@ public class PaddleWebhookTests
             "subscription_id": "sub_1",
             "origin": "web",
             "billing_period": { "starts_at": "2026-09-25T00:00:00Z", "ends_at": "2027-09-25T00:00:00Z" },
+            "items": [ { "price": { "id": "pri_pro" }, "quantity": 1 } ],
             "custom_data": {
               "subject": "user-1",
               "plan": "professional",
@@ -35,6 +37,8 @@ public class PaddleWebhookTests
           }
         }
         """;
+
+    private static readonly string FirstPurchase = PaddleTestHost.WithCheckoutSignature(FirstPurchaseUnsigned);
 
     [Fact]
     public async Task a_first_purchase_raises_purchased_saying_who_it_was_for_and_what_it_was()
@@ -49,6 +53,7 @@ public class PaddleWebhookTests
         purchased.TermEndsAt.Should().Be(DateTimeOffset.Parse("2027-09-25T00:00:00Z"));
         purchased.EventId.Should().Be("evt_1");
         purchased.OccurredAt.Should().Be(DateTimeOffset.Parse("2026-09-25T10:00:00.123456Z"));
+        purchased.PriceIds.Should().Equal("pri_pro");
     }
 
     [Fact]
@@ -68,7 +73,8 @@ public class PaddleWebhookTests
     [Fact]
     public async Task a_renewal_checkout_carries_the_license_it_renews_in_app_data()
     {
-        var body = FirstPurchase.Replace("\"license_id\": null", "\"license_id\": \"lic-1\"");
+        var body = PaddleTestHost.WithCheckoutSignature(
+            FirstPurchaseUnsigned.Replace("\"license_id\": null", "\"license_id\": \"lic-1\""));
 
         var purchased = (await PaddleTestHost.SignalFor(body)).Should().BeOfType<Purchased>().Subject;
 
@@ -78,10 +84,10 @@ public class PaddleWebhookTests
     [Fact]
     public async Task a_purchase_with_no_billing_period_has_no_term_end()
     {
-        var body = """
+        var body = PaddleTestHost.WithCheckoutSignature("""
             {"event_type":"transaction.completed","data":{"id":"txn_1","origin":"api","subscription_id":null,
-             "custom_data":{"subject":"user-1","plan":"pro"}}}
-            """;
+             "items":[{"price":{"id":"pri_pro"}}],"custom_data":{"subject":"user-1","plan":"pro"}}}
+            """);
 
         var purchased = (await PaddleTestHost.SignalFor(body)).Should().BeOfType<Purchased>().Subject;
 
@@ -91,10 +97,10 @@ public class PaddleWebhookTests
 
     [Theory]
     [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web"}}""")]
-    [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","custom_data":null}}""")]
-    [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","custom_data":{"plan":"pro"}}}""")]
-    [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","custom_data":{"subject":"user-1"}}}""")]
-    [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","custom_data":{"subject":"","plan":"pro"}}}""")]
+    [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web","custom_data":null}}""")]
+    [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web","custom_data":{"plan":"pro"}}}""")]
+    [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web","custom_data":{"subject":"user-1"}}}""")]
+    [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web","custom_data":{"subject":"","plan":"pro"}}}""")]
     public async Task a_transaction_that_did_not_come_from_one_of_the_apps_checkouts_raises_nothing(string body)
     {
         (await PaddleTestHost.SignalFor(body)).Should().BeNull();
@@ -319,7 +325,8 @@ public class PaddleWebhookTests
     {
         using var document = System.Text.Json.JsonDocument.Parse($$$"""{"event_id":"evt_1","event_type":"{{{eventType}}}","data":{}}""");
 
-        PaddleEvents.WhyIgnored(document.RootElement).Should().NotEndWith("it is not an event PaySignal maps.");
+        PaddleEvents.WhyIgnored(document.RootElement, PaddleTestHost.CheckoutSigningKey)
+            .Should().NotEndWith("it is not an event PaySignal maps.");
     }
 
     // ── What the delivery log is told ─────────────────────────────────────────

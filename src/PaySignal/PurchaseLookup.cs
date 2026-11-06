@@ -7,8 +7,9 @@ namespace PaySignal;
 /// <param name="IsCompleted">Whether the provider has taken payment.</param>
 /// <param name="Purchase">
 /// What the transaction says it was bought for, exactly as <see cref="Purchased"/> would have
-/// been raised from the webhook — present whenever the transaction carries the checkout's data,
-/// paid or not, so the app can check it belongs to the caller before it says anything about it.
-/// Null for a transaction that did not come from one of the app's checkouts.
+/// been raised from the webhook — present whenever the transaction is one of the app's signed
+/// checkouts, paid or not, so the app can check it belongs to the caller before it says anything
+/// about it. Null for a transaction that did not come from one of the app's checkouts, or whose
+/// signature does not verify.
 /// </param>
 public sealed record PurchaseLookup(bool IsCompleted, Purchased? Purchase);

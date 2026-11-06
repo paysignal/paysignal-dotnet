@@ -13,7 +13,10 @@ namespace PaySignal;
 /// </remarks>
 public interface IPaySignal
 {
-    /// <summary>Sets up a checkout and returns the transaction and, if the provider supplied one, where to send the buyer.</summary>
+    /// <summary>
+    /// Sets up a checkout, signed so that its payment can raise <see cref="Purchased"/>, and returns the transaction
+    /// and, if the provider supplied one, where to send the buyer.
+    /// </summary>
     /// <exception cref="PaySignalException">No such provider, or the provider is not configured or refused the request.</exception>
     Task<CheckoutSession> CreateCheckoutAsync(
         CheckoutRequest request, string? provider = null, CancellationToken cancellationToken = default);

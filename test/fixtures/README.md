@@ -53,7 +53,12 @@ the same made-up id in every file and the payloads still agree with each other:
 | URLs | `https://checkout.example.com/?_ptxn=<transaction>` for a checkout link, `https://example.com/scrubbed` for any other |
 
 Ids of the payment itself (transactions, subscriptions, adjustments, events, prices, products) are kept: they
-name nobody. `node run.mjs spec fixtures` checks that no fixture still holds a real id, an email address, a
+name nobody.
+
+A `signature` in the custom data, which an SDK stamps on its checkouts, is kept as it is. It was made with the
+app's own key over the real subject, so it no longer verifies once the subject is scrubbed, and a recorded
+checkout raises nothing as it stands. An SDK's tests sign a recorded checkout themselves, with a key of their own,
+to check what a signed one raises. `node run.mjs spec fixtures` checks that no fixture still holds a real id, an email address, a
 card number or an outside URL; `node run.mjs all test` runs it.
 
 ## The .NET copy
