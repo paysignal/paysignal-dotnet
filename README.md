@@ -226,7 +226,8 @@ app.MapPaySignal();   // also maps /paysignal/admin
   log is off.
 
 The page follows the app's path base: under `UsePathBase("/myapp")` it is at `/myapp/paysignal/admin`, and
-its "Go to the app" link goes to `/myapp/`. A call that changes something, which today is sending a test
+its "Go to the app" link goes to `/myapp/`. A launcher on the app's own pages, such as `@paysignal/ui`'s
+`<paysignal-admin-open>`, can't see the path base, so set its `href` to `/myapp/paysignal/admin` there. A call that changes something, which today is sending a test
 event, must be JSON (anything else is a 415) and carry an `X-PaySignal-Admin` header (without it, a 400). The
 page sends both. A page on another origin cannot send that header without the browser asking the app first,
 so a forged cross-site post never carries it, unless the app's own CORS policy lets other origins send
