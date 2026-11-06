@@ -93,6 +93,33 @@ public class PaymentSignalJsonTests
     }
 
     [Fact]
+    public void the_apps_dictionary_key_policy_leaves_app_data_keys_as_the_app_sent_them()
+    {
+        var appData = new Dictionary<string, string> { ["accountId"] = "acct-1", ["license_id"] = "lic-1" };
+        var signal = new Purchased("paddle", Refs, "user-1", "pro", appData);
+        var renaming = new JsonSerializerOptions { DictionaryKeyPolicy = JsonNamingPolicy.SnakeCaseLower };
+
+        var json = JsonSerializer.Serialize<PaymentSignal>(signal, renaming);
+        var read = (Purchased)JsonSerializer.Deserialize<PaymentSignal>(json, renaming)!;
+
+        JsonNode.Parse(json)!["appData"]!.AsObject().Select(pair => pair.Key).Should().Equal("accountId", "license_id");
+        read.AppData.Should().Equal(appData);
+    }
+
+    [Fact]
+    public void a_signal_written_with_its_kind_later_reads_back_only_when_the_reader_allows_it()
+    {
+        const string json = """{"provider":"paddle","signal":"Ended","refs":{}}""";
+
+        var strict = () => JsonSerializer.Deserialize<PaymentSignal>(json);
+        var allowing = JsonSerializer.Deserialize<PaymentSignal>(
+            json, new JsonSerializerOptions { AllowOutOfOrderMetadataProperties = true });
+
+        strict.Should().Throw<NotSupportedException>();
+        allowing.Should().BeOfType<Ended>();
+    }
+
+    [Fact]
     public void every_signal_the_sdk_raises_is_covered_here()
     {
         var signals = typeof(PaymentSignal).Assembly.GetTypes()

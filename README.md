@@ -91,11 +91,13 @@ keep the `OccurredAt` of the last `RenewalChanged` applied for the subscription,
 `spec/openapi.yaml` in `paysignal/paysignal`: a `signal` property naming its kind, written first, then its fields
 under the spec's names (`provider`, `refs`, `eventId`, `occurredAt`, and `subject`, `plan`, `appData`,
 `priceIds`, `termEndsAt`, `periodEndsAt` or `willRenew` for the signals that have them), whatever naming policy
-your JSON options set. So a dispatcher of your own that queues signals can write them with
+your JSON options set. `appData`'s keys are written as you sent them, whatever dictionary key policy your options
+set. So a dispatcher of your own that queues signals can write them with
 `JsonSerializer.Serialize<PaymentSignal>(signal)` and read each back as the right record with
-`JsonSerializer.Deserialize<PaymentSignal>(json)`, and a worker in another language reads the same JSON. Before
-.NET 9, reading one back needs `signal` first, where it is written. Serialised as its own type, `Purchased` say,
-a signal has no `signal` property, so it can't be read back as a `PaymentSignal`.
+`JsonSerializer.Deserialize<PaymentSignal>(json)`, and a worker in another language reads the same JSON. Reading
+one back needs `signal` first, where it is written, unless your options set `AllowOutOfOrderMetadataProperties`
+(.NET 9 and later): JSON from another writer may put it elsewhere. Serialised as its own type, `Purchased` say, a
+signal has no `signal` property, so it can't be read back as a `PaymentSignal`.
 
 The provider calls go through `IPaySignal`. They are services, not routes: who may buy, and whether a
 transaction belongs to the caller, are the app's checks, made before it calls.

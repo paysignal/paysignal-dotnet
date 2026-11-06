@@ -16,11 +16,12 @@ namespace PaySignal;
 /// <remarks>
 /// Serialised with <see cref="System.Text.Json.JsonSerializer"/> as a <see cref="PaymentSignal"/>, a signal is
 /// the spec's <c>Signal</c> JSON: a <c>signal</c> property naming its kind, written first, then its fields under
-/// the spec's names, whatever naming policy the serialiser has. <c>JsonSerializer.Deserialize&lt;PaymentSignal&gt;</c>
-/// reads it back as the right signal, so an <see cref="ISignalDispatcher"/> that queues signals can carry them as
-/// JSON, and a worker in another language reads the same JSON. Serialised as its own type, such as
-/// <see cref="Purchased"/>, a signal has no <c>signal</c> property and can't be read back that way. Before .NET 9,
-/// reading one back needs <c>signal</c> first, where it is written.
+/// the spec's names, whatever naming policy the serialiser has, and <c>appData</c>'s keys as the app sent them.
+/// <c>JsonSerializer.Deserialize&lt;PaymentSignal&gt;</c> reads it back as the right signal, so an
+/// <see cref="ISignalDispatcher"/> that queues signals can carry them as JSON, and a worker in another language reads
+/// the same JSON. Reading one back needs <c>signal</c> first, where it is written, unless the reader's options set
+/// <c>AllowOutOfOrderMetadataProperties</c> (.NET 9 and later). Serialised as its own type, such as
+/// <see cref="Purchased"/>, a signal has no <c>signal</c> property and can't be read back that way.
 /// </remarks>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "signal")]
 [JsonDerivedType(typeof(Purchased), nameof(Purchased))]

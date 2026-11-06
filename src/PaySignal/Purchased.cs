@@ -26,7 +26,8 @@ public sealed record Purchased(
     PaymentRefs Refs,
     [property: JsonPropertyName("subject")] string Subject,
     [property: JsonPropertyName("plan")] string Plan,
-    [property: JsonPropertyName("appData")] IReadOnlyDictionary<string, string> AppData,
+    [property: JsonPropertyName("appData"), JsonConverter(typeof(VerbatimKeysJsonConverter))]
+    IReadOnlyDictionary<string, string> AppData,
     [property: JsonPropertyName("termEndsAt")] DateTimeOffset? TermEndsAt = null,
     string? EventId = null,
     DateTimeOffset? OccurredAt = null)
