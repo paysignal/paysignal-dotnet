@@ -155,6 +155,7 @@ call with a 403 `forbidden` even though the key is valid. PaySignal's calls need
 |---|---|
 | `CreateCheckoutAsync` | `transaction.write` |
 | `GetPurchaseAsync` | `transaction.read`, which `transaction.write` includes |
+| The webhook, for an approved refund Paddle doesn't mark `full` | `transaction.read` |
 | `CreatePortalSessionAsync` | `customer_portal_session.write` |
 | `CancelSubscriptionAsync` | `subscription.read` and `subscription.write` |
 | The admin area's Setup page | `notification_setting.read` |
@@ -178,12 +179,22 @@ to exactly:
 | `subscription.updated` | `RenewalChanged` | A scheduled cancel or pause, its removal, and a pause or a failed payment — this is where switching renewal off actually shows up, potentially a year before `subscription.canceled` |
 | `subscription.canceled` | `Ended` | The subscription terminating at the end of its term (or immediately, if cancelled that way) |
 | `adjustment.created` | `ChargedBack`, `ChargebackReversed`, or `Refunded` | Chargebacks and their reversals, which arrive already approved; also a refund that a sandbox account completes instantly, with no separate approval step |
-| `adjustment.updated` | `Refunded` | A refund becoming approved, when that is a separate step from its creation |
+| `adjustment.updated` | `Refunded`, once the approved refunds on the transaction add up to what was paid | A refund becoming approved, when that is a separate step from its creation |
 
 Subscribe to both `adjustment.created` and `adjustment.updated` even though a refund usually needs only one
 of them: which one carries the approval depends on the account and, in test mode, is often immediate. The
 reader in `PaddleEvents` treats the two identically and decides from the payload's own `status`, not from
 which event delivered it, so there is no cost to having both checked.
+
+**`Refunded` means the whole payment has been given back.** It is raised once the approved refunds on a
+transaction, in one refund or several, add up to what the buyer paid: the transaction's grand total, tax
+included. A refund Paddle marks `full` raises it at once. Paddle's dashboard takes an amount for a refund and
+marks it `partial` even when the amount is the whole transaction, and the webhook carries neither the
+transaction's total nor its other refunds, so for an approved refund not marked `full` the webhook reads the
+transaction from Paddle, which needs `transaction.read` (see above). A refund that leaves part of the payment
+raises nothing, and its log line says so. A read Paddle refuses, or doesn't answer in time, fails the delivery:
+the webhook answers 500, Paddle sends the event again, and the delivery log shows it. A transaction Paddle
+doesn't find, as for the demo ids of an event its simulator sends, raises nothing, with that reason.
 
 The copy button next to the destination's secret key is `WebhookSecret`.
 
@@ -427,11 +438,11 @@ from the log alone. It logs ids and codes: never the body, a signature, an email
 
 | Level | Line | When |
 |---|---|---|
-| Information | `paddle webhook accepted, no signal raised: transaction.completed evt_… : why` | The event verified but raises nothing: not an event PaySignal maps, missing what its signal needs, or a transaction that is not a signed checkout of the app's (its origin, which it names, is not `web` or `api`; its `custom_data` carries no `signature`, or one that does not verify; or `CheckoutSigningKey` is not set). The line names the event and says which. |
+| Information | `paddle webhook accepted, no signal raised: transaction.completed evt_… : why` | The event verified but raises nothing: not an event PaySignal maps, missing what its signal needs, a transaction that is not a signed checkout of the app's (its origin, which it names, is not `web` or `api`; its `custom_data` carries no `signature`, or one that does not verify; or `CheckoutSigningKey` is not set), or an approved refund that gives back part of its transaction, or whose transaction Paddle doesn't find. The line names the event and says which, with the refund's and the transaction's ids and never an amount. |
 | Information | `paddle Purchased evt_… txn=… sub=…: MyHandler applied.` | A handler ran without throwing. One line per handler. |
 | Information | `paddle Purchased evt_… txn=… sub=…: no handler is registered for it.` | A signal was raised and the app registered nothing for it. |
 | Error | `paddle Purchased evt_… txn=… sub=…: MyHandler failed.`, with the exception | A handler threw, a timeout of its own included. The handlers after it still run. The webhook answers 500 and Paddle redelivers. |
-| Error | `paddle webhook evt_… failed: HttpRequestException was thrown while the delivery was read or dispatched, so the provider will deliver it again.`, with the exception | Reading the event or an app's own dispatcher threw. The delivery is logged as `handler-failed`, and the exception goes on to the host, which answers 500. With no event read yet, there is no `evt_…`. |
+| Error | `paddle webhook evt_… failed: HttpRequestException was thrown while the delivery was read or dispatched, so the provider will deliver it again.`, with the exception | Reading the event or an app's own dispatcher threw, as when Paddle refuses the read of a refunded transaction (`PaySignalException`, whose message names the permission on a 403). The delivery is logged as `handler-failed`, and the exception goes on to the host, which answers 500. With no event read yet, there is no `evt_…`. |
 | Warning | `paddle webhook evt_… failed: The request was cancelled before the delivery finished, so the provider will deliver it again.`, with the exception | The request was cancelled while the handlers ran, as when the provider hangs up. The handlers after it don't run. The delivery is logged as `handler-failed`. |
 | Warning | `Rejected paddle webhook (Mismatch): …` | Verification failed. The reason is `SecretNotConfigured`, `NoSignature`, `Malformed`, `Stale` or `Mismatch`. |
 | Warning | `Webhook addressed to stripe, which is not a registered provider.` | The route named a provider that is not registered. |
