@@ -87,6 +87,16 @@ switched off, while the subscription is paused or past due, and once it is cance
 access ends with `Ended`. Paddle can deliver a subscription's updates out of order, and redeliver an old one, so
 keep the `OccurredAt` of the last `RenewalChanged` applied for the subscription, and skip one that is older.
 
+**A signal serialises to the spec's JSON.** Serialised as a `PaymentSignal`, a signal is the `Signal` of
+`spec/openapi.yaml` in `paysignal/paysignal`: a `signal` property naming its kind, written first, then its fields
+under the spec's names (`provider`, `refs`, `eventId`, `occurredAt`, and `subject`, `plan`, `appData`,
+`priceIds`, `termEndsAt`, `periodEndsAt` or `willRenew` for the signals that have them), whatever naming policy
+your JSON options set. So a dispatcher of your own that queues signals can write them with
+`JsonSerializer.Serialize<PaymentSignal>(signal)` and read each back as the right record with
+`JsonSerializer.Deserialize<PaymentSignal>(json)`, and a worker in another language reads the same JSON. Before
+.NET 9, reading one back needs `signal` first, where it is written. Serialised as its own type, `Purchased` say,
+a signal has no `signal` property, so it can't be read back as a `PaymentSignal`.
+
 The provider calls go through `IPaySignal`. They are services, not routes: who may buy, and whether a
 transaction belongs to the caller, are the app's checks, made before it calls.
 
@@ -95,6 +105,24 @@ transaction belongs to the caller, are the app's checks, made before it calls.
 var session = await paySignal.CreateCheckoutAsync(
     new CheckoutRequest(priceId, userId, "pro"), cancellationToken: ct);
 ```
+
+`CheckoutSession` serialises to `{ "transactionId": …, "checkoutUrl": … }`, the shape `<paysignal-checkout>`
+reads, whatever naming policy your JSON options set, so the app's checkout route can answer with it as it is:
+
+```csharp
+// CheckoutBody is your own record for what the element posts: record CheckoutBody(string Plan).
+app.MapPost("/api/checkout", async (CheckoutBody body, ClaimsPrincipal user, IPaySignal paySignal, CancellationToken ct) =>
+{
+    // The price comes from your own catalogue, never from the request: the browser controls the body.
+    var priceId = Catalogue.PriceFor(body.Plan);
+    var session = await paySignal.CreateCheckoutAsync(new CheckoutRequest(priceId, UserId(user), body.Plan), cancellationToken: ct);
+    return Results.Ok(session);
+}).RequireAuthorization();
+```
+
+The route takes only JSON. A minimal API route with a body parameter, as above, answers 415 to anything else,
+which keeps a form posted from another site with the buyer's cookies from starting a checkout: the component
+always sends `application/json`, and a form can't.
 
 `CheckoutRequest.ReturnUrl` isn't sent to Paddle, which drops it: the checkout page sends the buyer back to the
 `return-url` it was deployed with. The page the buyer lands on can arrive before the webhook, so it reads the
@@ -114,7 +142,22 @@ var portalUrl = await paySignal.CreatePortalSessionAsync(
 subscription, it is that subscription's page in Paddle's customer portal, so a buyer with several lands on the one
 the app showed them, with its cancel and payment method links there. For none or several, or when Paddle's reply
 has no page for the subscription, it is the portal's overview of everything the buyer has. The URL is signed in for the buyer and short-lived, so
-send them to it at once rather than keeping it.
+send them to it at once rather than keeping it. `<paysignal-manage>` reads it as `{ "portalUrl": … }`.
+
+The portal's route reads no body, so ASP.NET Core doesn't check its content type: check it yourself, so it takes
+only JSON as the checkout route does.
+
+```csharp
+app.MapPost("/api/billing/portal", async (HttpRequest request, ClaimsPrincipal user, IPaySignal paySignal, CancellationToken ct) =>
+{
+    if (!request.HasJsonContentType())
+        return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+
+    var (customerId, subscriptionId) = await Billing.ForUserAsync(UserId(user), ct);
+    var portalUrl = await paySignal.CreatePortalSessionAsync(new PortalRequest(customerId, [subscriptionId]), cancellationToken: ct);
+    return Results.Ok(new { portalUrl });
+}).RequireAuthorization();
+```
 
 ## Configuration
 
@@ -492,24 +535,33 @@ The DynamoDB store's tests run against DynamoDB Local at `DYNAMODB_URL` (http://
 default) and skip when it is not reachable, except in CI, where CI starts one and a missing one fails the
 build. Each test uses a table of its own and drops it afterwards.
 
-The admin page is a frozen copy of `@paysignal/ui`'s admin bundle in `src/PaySignal/Admin/wwwroot`; run
-`npm run build:admin` there to refresh it.
+This repo keeps two frozen copies of files made in the other repos, so its CI needs neither:
 
-`test/fixtures` holds real provider payloads, recorded in the sandbox and scrubbed, each beside the signal
-it raises (`PaddleFixtureTests`). It is a frozen copy of `spec/fixtures` in `paysignal/paysignal`, which
-says what each fixture is and how it was made, so CI here needs no access to that repo. Don't edit the copy:
-change the fixtures there, then run `node run.mjs dotnet fixtures` from that repo's folder, which replaces
-the copy, and commit it here. Do that whenever `spec/fixtures` changes; `node run.mjs spec fixtures` there
-fails while the copy differs.
+| Copy | Made from | Refreshed by |
+|---|---|---|
+| `src/PaySignal/Admin/wwwroot`, the admin page | `@paysignal/ui`'s admin bundle, built in `paysignal-ui` | `npm run build:admin` there |
+| `test/fixtures`, real provider payloads, recorded in the sandbox and scrubbed, each beside the signal it raises (`PaddleFixtureTests`) | `spec/fixtures` in `paysignal/paysignal`, which says what each fixture is and how it was made | `node run.mjs dotnet fixtures` from that repo's folder |
+
+Don't edit either copy here. Change its source, commit it there, run the command, and commit the refreshed copy
+here. Each copy carries a stamp, `frozen-copy.json`, written by that command: the source's commit it came from,
+and a SHA-256 of the copy's files. `FrozenCopyTests` fails when a copy doesn't match its stamp, as after an edit
+made by hand, and in CI when the commit ends in `-dirty`, as when the copy was made from changes not committed in
+its source. `node run.mjs all test` in `paysignal/paysignal` compares each copy with its source, the admin page
+with a fresh build of it, so a copy left behind its source fails there.
 
 The version is set in `src/PaySignal/PaySignal.csproj`, and `PaySignal.DynamoDb` keeps in step with it. It
 is `0.x`: the interface has been drawn from one provider and is not settled. Not published yet.
 
 ## Contract
 
-The webhook route's status codes, the per-provider signature checks, which events raise which signal, and
-the two JSON shapes `paysignal-ui` expects from the app are specified in `spec/openapi.yaml` in
-`paysignal/paysignal`.
+The webhook route's status codes, the per-provider signature checks, which events raise which signal, the
+signals' JSON, and the two JSON shapes `paysignal-ui` expects from the app are specified in `spec/openapi.yaml`
+in `paysignal/paysignal`. The tests check this SDK against it: `PaddleFixtureTests` compares the JSON of each
+signal a recorded payload raises with the one the fixture records, which that repo's CI validates against the
+spec, and `PaymentSignalJsonTests` and `CheckoutSessionTests` hold each shape in the spec's names.
+
+The admin page's JSON API is not in the spec. It is a contract between this repo and `paysignal-ui`, which
+builds the page, changed in both together.
 
 ## License
 
