@@ -264,7 +264,7 @@ redeliver an event because the log failed. The write is made before the answer, 
 freezes once the response is sent, such as AWS Lambda, would lose it. So it gets 2 seconds, well inside the
 time the provider waits for the answer, and is given up after that.
 
-A body over `MaxWebhookBodyBytes` leaves no entry: it is refused before it is read.
+A body over `MaxWebhookBodyBytes` leaves no entry: it is refused before it is verified.
 
 **The DynamoDB table** is the app's to create, in its own infrastructure: a running service should not
 hold `dynamodb:CreateTable`. One table, no secondary indexes:
@@ -390,7 +390,7 @@ from the log alone. It logs ids and codes: never the body, a signature, an email
 | Warning | `paddle webhook evt_… failed: The request was cancelled before the delivery finished, so the provider will deliver it again.`, with the exception | The request was cancelled while the handlers ran, as when the provider hangs up. The handlers after it don't run. The delivery is logged as `handler-failed`. |
 | Warning | `Rejected paddle webhook (Mismatch): …` | Verification failed. The reason is `SecretNotConfigured`, `NoSignature`, `Malformed`, `Stale` or `Mismatch`. |
 | Warning | `Webhook addressed to stripe, which is not a registered provider.` | The route named a provider that is not registered. |
-| Warning | `Refused a paddle webhook larger than MaxWebhookBodyBytes (262144 bytes), unread and unverified.` | The body was over the limit. The route answers 413, and the delivery log has no entry for it. |
+| Warning | `Refused a paddle webhook larger than MaxWebhookBodyBytes (262144 bytes), not read in full or verified.` | The body was over the limit. The route answers 413, and the delivery log has no entry for it. |
 | Error | `Could not write the paddle delivery of evt_… to the delivery log. The webhook's answer is unchanged.`, with the exception | The delivery log's store failed. Only with the admin area's log on. |
 | Error | `Gave up writing the paddle delivery of evt_… to the delivery log after 2 seconds. The webhook's answer is unchanged.`, with the exception | The delivery log's store took longer than 2 seconds. Only with the admin area's log on. |
 | Warning | `A handler linked more than 10 records to one delivery; license L-… is left out of the delivery log.` | A handler called `IWebhookDelivery.Link` past the cap. |

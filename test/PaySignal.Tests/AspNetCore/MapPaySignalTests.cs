@@ -142,7 +142,7 @@ public class MapPaySignalTests
 
         app.Services.GetRequiredService<CapturedLogs>().Should().ContainSingle(l => l.Message.StartsWith("Refused"))
             .Which.Should().Be(new LogLine(
-                LogLevel.Warning, "Refused a fake webhook larger than MaxWebhookBodyBytes (10 bytes), unread and unverified.", null));
+                LogLevel.Warning, "Refused a fake webhook larger than MaxWebhookBodyBytes (10 bytes), not read in full or verified.", null));
     }
 
     [Fact]

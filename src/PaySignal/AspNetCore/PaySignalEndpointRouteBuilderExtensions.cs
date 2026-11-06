@@ -17,8 +17,8 @@ public static class PaySignalEndpointRouteBuilderExtensions
     /// </summary>
     /// <remarks>
     /// The webhook route is anonymous — the provider's signature is its authentication — so it must
-    /// also be exempt from any auth gateway, WAF or CORS rule the app has. It reads no body larger than
-    /// <see cref="PaySignalOptions.MaxWebhookBodyBytes"/>, and answers 413 to one.
+    /// also be exempt from any auth gateway, WAF or CORS rule the app has. It stops reading a body as soon
+    /// as it passes <see cref="PaySignalOptions.MaxWebhookBodyBytes"/>, and answers 413 to it.
     /// </remarks>
     /// <param name="endpoints">The app's endpoint route builder.</param>
     /// <param name="prefix">The path the routes sit under, for example <c>paysignal</c>.</param>
@@ -51,7 +51,7 @@ public static class PaySignalEndpointRouteBuilderExtensions
                     {
                         // Its only trace on this side: it never reaches the receiver or the delivery log.
                         logger.LogWarning(
-                            "Refused a {Provider} webhook larger than MaxWebhookBodyBytes ({Limit} bytes), unread and unverified.",
+                            "Refused a {Provider} webhook larger than MaxWebhookBodyBytes ({Limit} bytes), not read in full or verified.",
                             provider, limit);
                         return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
                     }
