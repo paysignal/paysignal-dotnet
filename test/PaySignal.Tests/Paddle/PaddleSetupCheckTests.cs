@@ -176,6 +176,26 @@ public class PaddleSetupCheckTests
         (await RunAsync(Destination(url: url))).Destinations.Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData("https://abc123.execute-api.eu-west-1.amazonaws.com/prod/paysignal/webhook/paddle")]
+    [InlineData("https://my-local.codesense.dev/api/paysignal/webhook/paddle/")]
+    public async Task a_destination_behind_a_gateway_that_strips_a_prefix_is_matched(string url)
+    {
+        // Paddle calls the full path; the gateway passes the app only what follows its prefix.
+        var report = await RunAsync(Destination(url: url));
+
+        report.Destinations.Should().ContainSingle();
+        Setting(report, "Destinations").Status.Should().Be(SetupStatus.Ok);
+    }
+
+    [Fact]
+    public async Task a_path_that_only_ends_in_the_same_letters_is_not_matched()
+    {
+        var report = await RunAsync(Destination(url: "https://my-local.codesense.dev/x-paysignal/webhook/paddle"));
+
+        report.Destinations.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task a_healthy_destination_is_ok_on_every_count()
     {
