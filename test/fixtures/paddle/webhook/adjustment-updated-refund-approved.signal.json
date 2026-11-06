@@ -1,1 +1,12 @@
-"ignored"
+{
+    "signal": "Refunded",
+    "provider": "paddle",
+    "refs": {
+        "transactionId": "txn_01m6pwkxz4hv5a873wdsdb5j3n",
+        "subscriptionId": "sub_01m6pwn4gza4r30f330zsfe54z",
+        "customerId": "ctm_01scrub6ff868517abeef4939c",
+        "adjustmentId": "adj_01m6pzjq74t1zkahpyg0zvt2ch"
+    },
+    "eventId": "evt_01m6pzm4hbz1acq00ma89qe7ca",
+    "occurredAt": "2026-11-05T23:10:09.451942Z"
+}

@@ -16,7 +16,8 @@ fixtures/
     ├── README.md                       ← each case: what it is, how it was made, what it raises
     ├── webhook/
     │   ├── <case>.json                 ← the webhook body, as the provider delivered it
-    │   └── <case>.signal.json          ← the signal it raises, or "ignored"
+    │   ├── <case>.signal.json          ← the signal it raises, or "ignored"
+    │   └── <case>.reads.json           ← the API reads it needs, when it needs any
     └── api/
         ├── <case>.json                 ← the provider's reply to an API read
         └── <case>.lookup.json          ← what the SDK's purchase lookup returns for it
@@ -26,6 +27,11 @@ fixtures/
   `occurredAt`, and each signal's own fields), or the JSON string `"ignored"` for a webhook that raises
   nothing. Every `refs` field is written out, `null` when absent. Times compare by instant, so
   `2026-11-05T22:18:17.421625Z` and `2026-11-05T22:18:17.4216250Z` are the same.
+- **`.reads.json`** names the reads an SDK makes from the provider's API to read the webhook, each with the
+  recorded read in `api/` that answers it: `{ "GET /transactions/txn_…?include=adjustments": "<read case>" }`.
+  The request is the method, then the path under the provider's API with its query string. A case without the
+  file makes no read. An SDK's test answers each read a case names with its recorded reply, and fails on any
+  other call, and on a named read that isn't made.
 - **`.lookup.json`** is `{ "completed": …, "purchased": … }`: whether the provider has taken payment and set up
   what it bought, such as the subscription, so that `purchased` carries everything the webhook's `Purchased`
   will; and the `Purchased` signal read from the transaction (with `eventId` and `occurredAt` null, since

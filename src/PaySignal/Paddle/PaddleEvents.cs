@@ -80,7 +80,7 @@ internal static class PaddleEvents
     public static string WhyIgnored(JsonElement root, string? checkoutSigningKey)
     {
         var eventType = root.TextOf("event_type");
-        var label = $"{eventType ?? "(no event_type)"} {root.TextOf("event_id") ?? "(no event_id)"}";
+        var label = LabelOf(root);
 
         if (root.ObjectOf("data") is not { } data)
             return $"{label}: it has no data object.";
@@ -94,13 +94,82 @@ internal static class PaddleEvents
             "subscription.updated" or "subscription.canceled" =>
                 "it names no subscription id.",
             "adjustment.created" or "adjustment.updated" =>
-                "it is not an approved full refund, chargeback or chargeback reversal, or it lacks an id "
+                "it is not an approved refund, chargeback or chargeback reversal, or it lacks an id or a total "
                 + $"(status {data.TextOf("status") ?? "none"}, action {data.TextOf("action") ?? "none"}, type {data.TextOf("type") ?? "none"}).",
             _ => "it is not an event PaySignal maps.",
         };
 
         return $"{label}: {reason}";
     }
+
+    /// <summary>
+    /// An approved refund Paddle doesn't mark <c>full</c>, which <see cref="Read"/> leaves alone, since only a
+    /// read of its transaction tells whether it gives back the whole payment. Null for any other body.
+    /// </summary>
+    /// <remarks>
+    /// Paddle's dashboard takes an amount for a refund, and marks the refund <c>partial</c> even when the amount is
+    /// the whole transaction; a payment can also be given back in several refunds. The webhook carries neither the
+    /// transaction's total nor its other refunds. A refund naming no type is taken as <c>partial</c>, Paddle's default.
+    /// </remarks>
+    /// <param name="root">The parsed body.</param>
+    public static PartialRefund? PartialRefundOf(JsonElement root)
+    {
+        if (root.TextOf("event_type") is not ("adjustment.created" or "adjustment.updated")
+            || root.ObjectOf("data") is not { } data
+            || data.TextOf("action") != "refund"
+            || data.TextOf("type") == "full"
+            || ApprovedAdjustmentRefs(data) is not { TransactionId: { } transactionId, AdjustmentId: { } adjustmentId } refs
+            || data.ObjectOf("totals")?.AmountOf("total") is not { } total)
+            return null;
+
+        var signal = new Refunded(ProviderName, refs, root.TextOf("event_id"), root.TimeOf("occurred_at"));
+        return new PartialRefund(transactionId, adjustmentId, total, signal);
+    }
+
+    /// <summary>
+    /// Whether the approved refunds on a transaction, <paramref name="refund"/> among them, add up to what the
+    /// buyer paid: its <c>details.totals.grand_total</c>, tax included and credits taken off. Null when the
+    /// transaction names no grand total.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="refund"/> counts once, and as approved, whatever the read says of it: the read can come
+    /// before Paddle lists the refund on the transaction, or before it shows it approved.
+    /// </remarks>
+    /// <param name="transaction">The transaction, read with <c>include=adjustments</c>.</param>
+    /// <param name="refund">The refund its webhook delivered.</param>
+    public static bool? RefundsAddUp(JsonElement transaction, PartialRefund refund)
+    {
+        if (transaction.ObjectOf("details")?.ObjectOf("totals")?.AmountOf("grand_total") is not { } paid)
+            return null;
+
+        // A refund listed with no total counts for nothing, so it can keep access in place but never end it.
+        var refundedBefore = transaction.ArrayOf("adjustments")
+            .Where(adjustment => adjustment.TextOf("action") == "refund"
+                && adjustment.TextOf("status") == "approved"
+                && adjustment.TextOf("id") != refund.AdjustmentId)
+            .Sum(adjustment => adjustment.ObjectOf("totals")?.AmountOf("total") ?? 0);
+
+        return refundedBefore + refund.Total >= paid;
+    }
+
+    /// <summary>
+    /// Words for the log when an approved refund leaves part of its transaction paid. Ids only, never an amount.
+    /// </summary>
+    /// <param name="root">The parsed body.</param>
+    /// <param name="refund">The refund it delivered.</param>
+    public static string WhyPartOfPayment(JsonElement root, PartialRefund refund) =>
+        $"{LabelOf(root)}: refund {refund.AdjustmentId} gives back part of transaction {refund.TransactionId}, "
+        + "and the approved refunds on it don't add up to what was paid.";
+
+    /// <summary>
+    /// Words for the log when Paddle has no transaction by the id a refund names, as for the demo ids of an event
+    /// its simulator sent.
+    /// </summary>
+    /// <param name="root">The parsed body.</param>
+    /// <param name="refund">The refund it delivered.</param>
+    public static string WhyTransactionNotFound(JsonElement root, PartialRefund refund) =>
+        $"{LabelOf(root)}: Paddle has no transaction {refund.TransactionId} to read, as for a simulated event's demo ids, "
+        + $"so whether refund {refund.AdjustmentId} gives back all of it can't be told. Sending it again would change nothing.";
 
     /// <summary>
     /// Reads a transaction as a purchase, whether it arrived by webhook or was fetched by id.
@@ -247,12 +316,7 @@ internal static class PaddleEvents
     private static bool BuysRecurringPrice(JsonElement transaction) =>
         ItemsOf(transaction).Any(item => item.ObjectOf("price")?.ObjectOf("billing_cycle") is not null);
 
-    private static IEnumerable<JsonElement> ItemsOf(JsonElement transaction) =>
-        transaction.ValueKind == JsonValueKind.Object
-        && transaction.TryGetProperty("items", out var items)
-        && items.ValueKind == JsonValueKind.Array
-            ? items.EnumerateArray()
-            : [];
+    private static IEnumerable<JsonElement> ItemsOf(JsonElement transaction) => transaction.ArrayOf("items");
 
     /// <summary>
     /// A renewal charge. The payload is a transaction, not a subscription, and the two shapes
@@ -314,29 +378,19 @@ internal static class PaddleEvents
     /// counts: refunds are created <c>pending_approval</c> and Paddle can still reject one.
     /// </summary>
     /// <remarks>
-    /// Only a full refund takes a payment back; a partial one is a correction to part of a charge.
-    /// A chargeback disputes the charge as a whole, so only one explicitly marked partial is left
-    /// alone, and one naming no type is taken as the full charge it almost always is.
+    /// A refund Paddle marks full gives back the whole payment. One it doesn't is left to the provider
+    /// (<see cref="PartialRefundOf"/>), which reads the transaction to see whether the refunds on it add up
+    /// to what was paid. A chargeback disputes the charge as a whole, so only one explicitly marked partial
+    /// is left alone, and one naming no type is taken as the full charge it almost always is.
     /// </remarks>
     private static PaymentSignal? ReadAdjustment(JsonElement data, string? eventId, DateTimeOffset? occurredAt)
     {
-        var adjustmentId = data.TextOf("id");
-        var action = data.TextOf("action");
-        var status = data.TextOf("status");
-        var transactionId = data.TextOf("transaction_id");
-
-        // The least needed to find the payment. Anything less is dropped.
-        if (adjustmentId is null || action is null || status is null || transactionId is null || status != "approved")
+        if (ApprovedAdjustmentRefs(data) is not { } refs)
             return null;
 
-        var refs = new PaymentRefs(
-            TransactionId: transactionId,
-            SubscriptionId: data.TextOf("subscription_id"),
-            CustomerId: data.TextOf("customer_id"),
-            AdjustmentId: adjustmentId);
         var type = data.TextOf("type");
 
-        return action switch
+        return data.TextOf("action") switch
         {
             "refund" when type == "full" => new Refunded(ProviderName, refs, eventId, occurredAt),
             "chargeback" when type != "partial" => new ChargedBack(ProviderName, refs, eventId, occurredAt),
@@ -344,6 +398,26 @@ internal static class PaddleEvents
             _ => null,
         };
     }
+
+    // The ids of an approved adjustment, or null for one not approved or lacking the least needed to find the payment.
+    private static PaymentRefs? ApprovedAdjustmentRefs(JsonElement data)
+    {
+        var adjustmentId = data.TextOf("id");
+        var transactionId = data.TextOf("transaction_id");
+
+        if (adjustmentId is null || data.TextOf("action") is null || transactionId is null || data.TextOf("status") != "approved")
+            return null;
+
+        return new PaymentRefs(
+            TransactionId: transactionId,
+            SubscriptionId: data.TextOf("subscription_id"),
+            CustomerId: data.TextOf("customer_id"),
+            AdjustmentId: adjustmentId);
+    }
+
+    // The event's name and id, which every reason for the log starts with.
+    private static string LabelOf(JsonElement root) =>
+        $"{root.TextOf("event_type") ?? "(no event_type)"} {root.TextOf("event_id") ?? "(no event_id)"}";
 
     // On a transaction payload `id` is the transaction; the subscription and customer are their own fields.
     private static PaymentRefs RefsOf(JsonElement transaction) => new(

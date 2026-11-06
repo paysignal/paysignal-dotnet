@@ -3,7 +3,7 @@
 Recorded in Paddle's sandbox on 2026-11-05 and 2026-11-06 (UTC), against one app's checkout, then scrubbed
 (see [`../README.md`](../README.md)). The webhook bodies are the payloads Paddle delivered to the app's
 notification destination, read back through Paddle's notifications API, or, for the simulated ones, from the
-simulator's record of what it sent. The edited one is a recorded payload with one field changed by hand. The reads are the replies to `GET /transactions/{id}`. All of them come from two subscriptions on one test customer:
+simulator's record of what it sent. The edited one is a recorded payload with one field changed by hand. The reads are the replies to `GET /transactions/{id}`, one of them with `?include=adjustments`. All of them come from two subscriptions on one test customer:
 
 - `sub_01m6pwn4gza4r30f330zsfe54z`, bought through the app's checkout, then renewed, cancelled and
   un-cancelled, given a new card, refunded from the dashboard, moved to another price and paused
@@ -29,8 +29,8 @@ signed, so none raises one as recorded. The SDK's tests sign them the way a chec
 | `subscription-updated-paused` | `subscription.updated`, status `paused` | Paused at once through the API | `RenewalChanged`, not renewing |
 | `edited-subscription-updated-past-due` | `subscription.updated`, status `past_due` | Not recorded: `subscription-updated-paused` with `data.status` changed by hand to `past_due`, and nothing else, since the sandbox run made no failed payment | `RenewalChanged`, not renewing |
 | `subscription-canceled` | `subscription.canceled` | The cancellation above | `Ended` |
-| `adjustment-created-refund-pending` | `adjustment.created`, `refund`, `pending_approval` | A full refund made in Paddle's dashboard. Paddle marks it type `partial` | nothing |
-| `adjustment-updated-refund-approved` | `adjustment.updated`, `refund`, `approved` | The same refund, approved a minute later, still type `partial` | nothing |
+| `adjustment-created-refund-pending` | `adjustment.created`, `refund`, `pending_approval` | A full refund made in Paddle's dashboard. Paddle marks it type `partial` | nothing: not approved yet |
+| `adjustment-updated-refund-approved` | `adjustment.updated`, `refund`, `approved` | The same refund, approved a minute later, still type `partial`. Its `.reads.json` names the read of its transaction, `get-transaction-refunded` | `Refunded`: the read shows the approved refunds adding up to the transaction's grand total |
 | `simulated-adjustment-created-chargeback` | `adjustment.created`, `chargeback`, `approved` | Paddle's webhook simulator, since the sandbox can't make a chargeback: its demo adjustment with `action`, `status` `approved`, `type` `full` and the ids of the `api` purchase set | `ChargedBack` |
 | `simulated-adjustment-created-chargeback-reverse` | `adjustment.created`, `chargeback_reverse`, `approved` | The simulator again, set the same way, with an adjustment id of its own | `ChargebackReversed` |
 
@@ -44,3 +44,4 @@ its `event_id` included, and its `paused_at`, which a subscription that is only 
 |---|---|---|
 | `get-transaction-paid` | The `subscription_update` transaction above, read while `paid`: Paddle has taken payment, and `completed` follows about a second later | completed, and no purchase: not a checkout's origin |
 | `get-transaction-completed` | The same transaction a second later, `completed` | completed, and no purchase, for the same reason |
+| `get-transaction-refunded` | The `api` purchase, read with `?include=adjustments` on 2026-11-06, after the dashboard refund above was approved: one approved refund of type `partial`, whose total is the transaction's grand total | completed, and no purchase: made before checkouts were signed |

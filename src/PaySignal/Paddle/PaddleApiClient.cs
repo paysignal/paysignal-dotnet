@@ -56,6 +56,29 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
     }
 
     /// <summary>
+    /// Reads one entity and returns the response's <c>data</c> object, or null when Paddle answers 404: it has no
+    /// entity at that path, as for the demo ids of an event its simulator sent. Any other refusal throws, as
+    /// <see cref="SendAsync"/> does.
+    /// </summary>
+    /// <param name="path">The path under the API's base address, with its query string.</param>
+    /// <param name="operation">What the call is for, in words, for the error message.</param>
+    /// <param name="permission">The API key permission the call needs, named in the error on a 403.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <exception cref="PaySignalException">
+    /// Paddle is not configured, refused the call other than with a 404, or sent a reply that is not JSON or has
+    /// no <c>data</c> object.
+    /// </exception>
+    public async Task<JsonElement?> FindAsync(
+        string path, string operation, string permission, CancellationToken cancellationToken)
+    {
+        if (await SendForRootOrNotFoundAsync(HttpMethod.Get, path, body: null, operation, permission, notFoundIsAnswer: true, cancellationToken)
+                .ConfigureAwait(false) is not { } root)
+            return null;
+
+        return root.ObjectOf("data") ?? throw new PaySignalException($"Paddle's reply to {operation} had no data in it.");
+    }
+
+    /// <summary>
     /// The entities of a list endpoint, page by page, up to <see cref="MaxListPages"/> pages. Pages by the
     /// last id seen rather than following Paddle's <c>next</c> link: that link is a full URL, and the key must
     /// never be sent anywhere but the configured API.
@@ -119,7 +142,24 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
 
     /// <summary>The whole reply, parsed and detached from its document.</summary>
     private async Task<JsonElement> SendForRootAsync(
-        HttpMethod method, string path, JsonNode? body, string operation, string permission, CancellationToken cancellationToken)
+        HttpMethod method, string path, JsonNode? body, string operation, string permission, CancellationToken cancellationToken) =>
+        // Null only for a 404 with notFoundIsAnswer set, which this call doesn't set.
+        await SendForRootOrNotFoundAsync(method, path, body, operation, permission, notFoundIsAnswer: false, cancellationToken)
+            .ConfigureAwait(false)
+        ?? default;
+
+    /// <summary>
+    /// The whole reply, parsed and detached from its document, or null for a 404 when
+    /// <paramref name="notFoundIsAnswer"/> is set.
+    /// </summary>
+    private async Task<JsonElement?> SendForRootOrNotFoundAsync(
+        HttpMethod method,
+        string path,
+        JsonNode? body,
+        string operation,
+        string permission,
+        bool notFoundIsAnswer,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(options.Value.ApiKey))
         {
@@ -135,6 +175,9 @@ internal sealed class PaddleApiClient(IHttpClientFactory httpClientFactory, IOpt
 
         using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
         var responseBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+
+        if (notFoundIsAnswer && response.StatusCode == HttpStatusCode.NotFound)
+            return null;
 
         if (!response.IsSuccessStatusCode)
         {

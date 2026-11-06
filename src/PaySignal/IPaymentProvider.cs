@@ -19,12 +19,17 @@ public interface IPaymentProvider
 
     /// <summary>
     /// Verifies a webhook and turns the event into at most one signal. Async because a provider may
-    /// need to call its own API to fill in ids the event leaves out.
+    /// need to call its own API for what the event leaves out, such as how much of a payment its
+    /// refunds give back.
     /// </summary>
     /// <param name="request">The delivery as received.</param>
     /// <param name="now">The current time, for the signature's timestamp check.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>A rejection, or a verified event with the signal it maps to, if any.</returns>
+    /// <returns>
+    /// A rejection, or a verified event with the signal it maps to, if any. When a call the read needs
+    /// fails after the event is known, <see cref="WebhookOutcome.Failed"/> naming the event, so the
+    /// delivery log can find the failed attempt by it; a read that throws instead is logged without it.
+    /// </returns>
     Task<WebhookOutcome> ReadWebhookAsync(
         WebhookRequest request, DateTimeOffset now, CancellationToken cancellationToken = default);
 

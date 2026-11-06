@@ -1,0 +1,3 @@
+{
+    "GET /transactions/txn_01m6pwkxz4hv5a873wdsdb5j3n?include=adjustments": "get-transaction-refunded"
+}
