@@ -15,6 +15,11 @@ internal sealed class WebhookReceiver(
     // The provider segment comes from the URL, so for an unknown provider it is whatever the caller sent.
     private const int MaxUnknownProviderLength = 64;
 
+    // The log is written before the answer, not after it: a host that freezes once the response is sent,
+    // such as AWS Lambda, would lose a write still running. So a slow store is given up on instead, well
+    // inside the time the provider waits for the answer, rather than holding it until the provider redelivers.
+    internal static readonly TimeSpan LogWriteTimeout = TimeSpan.FromSeconds(2);
+
     public async Task<WebhookStatus> ReceiveAsync(
         string provider, WebhookRequest request, CancellationToken cancellationToken = default)
     {
@@ -143,11 +148,20 @@ internal sealed class WebhookReceiver(
         if (log is null)
             return;
 
+        // Not the request's token: the delivery happened, and its handlers ran, whether or not the
+        // provider is still waiting for the answer.
+        using var timeout = new CancellationTokenSource(LogWriteTimeout, timeProvider);
         try
         {
-            // Not the request's token: the delivery happened, and its handlers ran, whether or not the
-            // provider is still waiting for the answer.
-            await log.WriteAsync(entry, CancellationToken.None).ConfigureAwait(false);
+            // Waited on with the token too, so a store that ignores it can't hold the answer either.
+            await log.WriteAsync(entry, timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException exception) when (timeout.IsCancellationRequested)
+        {
+            logger.LogError(
+                exception,
+                "Gave up writing the {Provider} delivery of {EventId} to the delivery log after {Seconds} seconds. The webhook's answer is unchanged.",
+                entry.Provider, entry.EventId, LogWriteTimeout.TotalSeconds);
         }
         // Any failure, deliberately: the log records deliveries and is no part of receiving one. A failed
         // write must not turn a delivery the handlers already applied into a failure the provider redelivers.

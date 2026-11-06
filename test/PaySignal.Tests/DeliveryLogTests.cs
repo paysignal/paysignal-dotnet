@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using PaySignal.AspNetCore;
 using PaySignal.Log;
 using PaySignal.Tests.TestSupport;
@@ -267,6 +268,51 @@ public class DeliveryLogTests
         line.Exception.Should().BeOfType<TimeoutException>();
     }
 
+    // ── A slow store ──────────────────────────────────────────────────────────
+    // The write is awaited before the answer, so it gets a time limit of its own.
+
+    private static (ServiceProvider Host, FakeTimeProvider Time, HangingLog Log) HostWithHangingLog()
+    {
+        var time = new FakeTimeProvider();
+        var hanging = new HangingLog();
+        var host = TestHost.Build(
+            builder => builder
+                .WithProviders(new FakePaymentProvider { Outcome = WebhookOutcome.Accepted(PurchaseWithIds) })
+                .AddAdmin(admin => admin.UseLog(_ => hanging)),
+            services => services.AddSingleton<TimeProvider>(time));
+        return (host, time, hanging);
+    }
+
+    [Fact]
+    public async Task a_log_that_hangs_does_not_hold_the_answer_past_two_seconds()
+    {
+        var (host, time, hanging) = HostWithHangingLog();
+
+        var receiving = ReceiveAsync(host);
+        await hanging.WriteStarted;
+        time.Advance(TimeSpan.FromSeconds(2) - TimeSpan.FromMilliseconds(1));
+        receiving.IsCompleted.Should().BeFalse("the store has the rest of its two seconds");
+        time.Advance(TimeSpan.FromMilliseconds(1));
+
+        (await receiving.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be(WebhookStatus.Accepted);
+    }
+
+    [Fact]
+    public async Task a_log_that_hangs_is_told_to_stop_and_logged_as_given_up()
+    {
+        var (host, time, hanging) = HostWithHangingLog();
+
+        var receiving = ReceiveAsync(host);
+        await hanging.WriteStarted;
+        time.Advance(TimeSpan.FromSeconds(2));
+        await receiving.WaitAsync(TimeSpan.FromSeconds(10));
+
+        hanging.Token.IsCancellationRequested.Should().BeTrue();
+        var line = host.GetRequiredService<CapturedLogs>().Should().ContainSingle(l => l.Level == LogLevel.Error).Subject;
+        line.Message.Should().Be(
+            "Gave up writing the fake delivery of evt_7 to the delivery log after 2 seconds. The webhook's answer is unchanged.");
+    }
+
     [Fact]
     public async Task without_a_log_a_handler_may_still_link_and_nothing_is_kept()
     {
@@ -288,6 +334,27 @@ public class DeliveryLogTests
             delivery.Link("license", "L-ABC123");
             return Task.CompletedTask;
         }
+    }
+
+    /// <summary>A store that never finishes a write and ignores its token, as a throttled table can seem to.</summary>
+    private sealed class HangingLog : IWebhookLog, IWebhookLogReader
+    {
+        private readonly TaskCompletionSource _writeStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task WriteStarted => _writeStarted.Task;
+
+        public CancellationToken Token { get; private set; }
+
+        public Task WriteAsync(WebhookLogEntry entry, CancellationToken cancellationToken = default)
+        {
+            Token = cancellationToken;
+            _writeStarted.SetResult();
+            return new TaskCompletionSource().Task;
+        }
+
+        public Task<DeliveryPage> ListAsync(
+            DeliveryFilter filter, string? cursor, int pageSize, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class FailingLog : IWebhookLog, IWebhookLogReader
