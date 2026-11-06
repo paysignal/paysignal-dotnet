@@ -112,9 +112,8 @@ var portalUrl = await paySignal.CreatePortalSessionAsync(
 
 `CreatePortalSessionAsync` returns where to send the buyer to manage their billing. For a request that names one
 subscription, it is that subscription's page in Paddle's customer portal, so a buyer with several lands on the one
-the app showed them, with its cancel and payment method links there. Paddle opens the overview instead while the
-subscription is paused or canceled. For none or several, or when Paddle's reply has no page for the subscription,
-it is the portal's overview of everything the buyer has. The URL is signed in for the buyer and short-lived, so
+the app showed them, with its cancel and payment method links there. For none or several, or when Paddle's reply
+has no page for the subscription, it is the portal's overview of everything the buyer has. The URL is signed in for the buyer and short-lived, so
 send them to it at once rather than keeping it.
 
 ## Configuration

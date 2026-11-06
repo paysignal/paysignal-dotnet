@@ -139,8 +139,8 @@ public sealed class PaddleProvider : IPaymentProvider
     /// <remarks>
     /// Paddle answers with a link to the portal's overview, and a set of links for each subscription asked for.
     /// For a request that names one subscription, the URL is that subscription's page (its
-    /// <c>view_subscription</c> link), which Paddle itself points at the overview while the subscription is
-    /// paused or canceled. For none or several, or when Paddle sends no page for it, the URL is the overview.
+    /// <c>view_subscription</c> link). For none or several, or when Paddle sends no page for it, the URL is the
+    /// overview.
     /// </remarks>
     public async Task<Uri> CreatePortalSessionAsync(
         PortalRequest request, CancellationToken cancellationToken = default)
