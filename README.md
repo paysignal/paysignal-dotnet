@@ -38,8 +38,8 @@ The settings go in `appsettings.json`, under `PaySignal`:
 `ApiUrl` is `https://sandbox-api.paddle.com` for the sandbox. `WebhookSecret` is the secret of the Paddle
 notification destination that points at this app. `CheckoutSigningKey` is a long random secret of your own, such
 as `openssl rand -base64 32`, the same on every instance. The
-[configuration docs](https://paysignal.github.io/pages/docs/dotnet/configuration/) cover the rest, and the
-[Paddle setup docs](https://paysignal.github.io/pages/docs/dotnet/paddle/) the key permissions and the events to
+[configuration docs](https://paysignal.dev/docs/dotnet/configuration/) cover the rest, and the
+[Paddle setup docs](https://paysignal.dev/docs/dotnet/paddle/) the key permissions and the events to
 subscribe to.
 
 ## Use
@@ -126,14 +126,13 @@ builder.Services
 ```
 
 `AllowAccess` is the only gate and runs on every call the page makes. Never "any signed-in user": the log spans
-every customer. The [admin docs](https://paysignal.github.io/pages/docs/dotnet/admin/) have the pages, the DynamoDB
+every customer. The [admin docs](https://paysignal.dev/docs/dotnet/admin/) have the pages, the DynamoDB
 table and the rest.
 
-## Documentation
+## Docs
 
-[paysignal.github.io/pages/docs](https://paysignal.github.io/pages/docs/dotnet/overview/): the signals and when
-each is raised, configuration, Paddle setup, the admin area, and the log lines.
+[paysignal.dev/docs](https://paysignal.dev/docs/)
 
-## License
+---
 
-[MIT](LICENSE)
+Licensed under the MIT License. See [LICENSE](LICENSE) for full terms.
