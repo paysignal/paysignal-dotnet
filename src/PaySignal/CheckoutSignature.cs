@@ -17,9 +17,9 @@ namespace PaySignal;
 /// of the hash. A checkout can be paid long after it was signed, so a change to this format takes a new
 /// version beside this one, never a change to it.
 /// <para>
-/// The item was called the plan before the first release. The signed bytes name no field, so the rename left
-/// the format at <c>v1</c>; only the <c>custom_data</c> key changed, from <c>plan</c> to <c>item</c>, and a
-/// checkout stamped under the old key is not recognised. No such checkout is live.
+/// The signed bytes name no field, so the format is <c>v1</c> whatever the fields are called. <c>custom_data</c>
+/// carries the item under the key <c>item</c>; a checkout stamped under the key <c>plan</c>, which the item was
+/// once called, is not recognised.
 /// </para>
 /// </remarks>
 internal static class CheckoutSignature
