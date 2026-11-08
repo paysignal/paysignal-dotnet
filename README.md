@@ -37,10 +37,7 @@ The settings go in `appsettings.json`, under `PaySignal`:
 
 `ApiUrl` is `https://sandbox-api.paddle.com` for the sandbox. `WebhookSecret` is the secret of the Paddle
 notification destination that points at this app. `CheckoutSigningKey` is a long random secret of your own, such
-as `openssl rand -base64 32`, the same on every instance. The
-[configuration docs](https://paysignal.dev/docs/dotnet/configuration/) cover the rest, and the
-[Paddle setup docs](https://paysignal.dev/docs/dotnet/paddle/) the key permissions and the events to
-subscribe to.
+as `openssl rand -base64 32`, the same on every instance.
 
 ## Use
 
@@ -126,8 +123,7 @@ builder.Services
 ```
 
 `AllowAccess` is the only gate and runs on every call the page makes. Never "any signed-in user": the log spans
-every customer. The [admin docs](https://paysignal.dev/docs/dotnet/admin/) have the pages, the DynamoDB
-table and the rest.
+every customer.
 
 ## Docs
 
