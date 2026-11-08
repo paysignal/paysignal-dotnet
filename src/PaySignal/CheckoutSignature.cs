@@ -6,16 +6,21 @@ namespace PaySignal;
 
 /// <summary>
 /// The MAC a provider stamps on a checkout's own data, and checks on the payment that comes back. It is the
-/// proof that the subject, the plan, the app data and the price were set by the app's server. A buyer can
+/// proof that the subject, the item, the app data and the price were set by the app's server. A buyer can
 /// open a checkout in the browser with any price and any data, but cannot sign it.
 /// </summary>
 /// <remarks>
 /// Version 1 is an HMAC-SHA256, keyed with the UTF-8 bytes of the signing key, over these fields in this
-/// order: <c>v1</c>, the price id, the subject, the plan, then each app data key and its value, ordered by
+/// order: <c>v1</c>, the price id, the subject, the item, then each app data key and its value, ordered by
 /// key (ordinal). Each field is written as its UTF-8 byte length in decimal, a colon, then its UTF-8 bytes,
 /// so no value can run into the next whatever it holds. The signature is <c>v1:</c> and the lowercase hex
 /// of the hash. A checkout can be paid long after it was signed, so a change to this format takes a new
 /// version beside this one, never a change to it.
+/// <para>
+/// The signed bytes name no field, so the format is <c>v1</c> whatever the fields are called. <c>custom_data</c>
+/// carries the item under the key <c>item</c>; a checkout stamped under the key <c>plan</c>, which the item was
+/// once called, is not recognised.
+/// </para>
 /// </remarks>
 internal static class CheckoutSignature
 {
@@ -25,15 +30,15 @@ internal static class CheckoutSignature
     /// <param name="signingKey">The app's checkout signing key.</param>
     /// <param name="priceId">The provider's id for the price the checkout is for.</param>
     /// <param name="subject">The app's id for the buyer.</param>
-    /// <param name="plan">The app's id for what is bought.</param>
+    /// <param name="item">The app's id for what is bought.</param>
     /// <param name="appData">The app's other keys and values, sent with the checkout.</param>
     public static string Sign(
-        string signingKey, string priceId, string subject, string plan, IReadOnlyDictionary<string, string> appData)
+        string signingKey, string priceId, string subject, string item, IReadOnlyDictionary<string, string> appData)
     {
         ArgumentException.ThrowIfNullOrEmpty(signingKey);
         ArgumentNullException.ThrowIfNull(appData);
 
-        var hash = HMACSHA256.HashData(Encoding.UTF8.GetBytes(signingKey), Message(priceId, subject, plan, appData));
+        var hash = HMACSHA256.HashData(Encoding.UTF8.GetBytes(signingKey), Message(priceId, subject, item, appData));
         return $"{Version}:{Convert.ToHexString(hash).ToLowerInvariant()}";
     }
 
@@ -46,23 +51,23 @@ internal static class CheckoutSignature
         string signingKey,
         string priceId,
         string subject,
-        string plan,
+        string item,
         IReadOnlyDictionary<string, string> appData)
     {
         ArgumentNullException.ThrowIfNull(signature);
 
-        var expected = Encoding.UTF8.GetBytes(Sign(signingKey, priceId, subject, plan, appData));
+        var expected = Encoding.UTF8.GetBytes(Sign(signingKey, priceId, subject, item, appData));
         return CryptographicOperations.FixedTimeEquals(expected, Encoding.UTF8.GetBytes(signature));
     }
 
-    private static byte[] Message(string priceId, string subject, string plan, IReadOnlyDictionary<string, string> appData)
+    private static byte[] Message(string priceId, string subject, string item, IReadOnlyDictionary<string, string> appData)
     {
         using var message = new MemoryStream();
 
         Write(message, Version);
         Write(message, priceId);
         Write(message, subject);
-        Write(message, plan);
+        Write(message, item);
         foreach (var (key, value) in appData.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             Write(message, key);

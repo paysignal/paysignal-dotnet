@@ -49,14 +49,14 @@ internal static class PaddleTestHost
         var customData = transaction["custom_data"]!.AsObject();
 
         var appData = customData
-            .Where(pair => pair.Key is not ("subject" or "plan" or "signature") && pair.Value?.GetValueKind() == JsonValueKind.String)
+            .Where(pair => pair.Key is not ("subject" or "item" or "signature") && pair.Value?.GetValueKind() == JsonValueKind.String)
             .ToDictionary(pair => pair.Key, pair => pair.Value!.GetValue<string>());
 
         customData["signature"] = CheckoutSignature.Sign(
             key,
             priceId ?? transaction["items"]![0]!["price"]!["id"]!.GetValue<string>(),
             customData["subject"]!.GetValue<string>(),
-            customData["plan"]!.GetValue<string>(),
+            customData["item"]!.GetValue<string>(),
             appData);
         return root.ToJsonString();
     }

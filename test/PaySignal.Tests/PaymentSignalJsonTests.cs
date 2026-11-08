@@ -27,7 +27,7 @@ public class PaymentSignalJsonTests
             new Purchased("paddle", Refs, "user-1", "pro", new Dictionary<string, string> { ["account_id"] = "acct-1" },
                 TermEndsAt: At.AddYears(1), EventId: "evt_1", OccurredAt: At)
             { PriceIds = ["pri_1", "pri_2"] },
-            $$"""{"signal":"Purchased","provider":"paddle","refs":{{RefsJson}},"subject":"user-1","plan":"pro","appData":{"account_id":"acct-1"},"termEndsAt":"2027-11-05T22:59:06.531Z","priceIds":["pri_1","pri_2"],{{EventJson}}}"""),
+            $$"""{"signal":"Purchased","provider":"paddle","refs":{{RefsJson}},"subject":"user-1","item":"pro","appData":{"account_id":"acct-1"},"termEndsAt":"2027-11-05T22:59:06.531Z","priceIds":["pri_1","pri_2"],{{EventJson}}}"""),
         [nameof(Renewed)] = (
             new Renewed("paddle", Refs, At.AddYears(1), "evt_1", At),
             $$"""{"signal":"Renewed","provider":"paddle","refs":{{RefsJson}},"periodEndsAt":"2027-11-05T22:59:06.531Z",{{EventJson}}}"""),

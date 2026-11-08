@@ -57,7 +57,7 @@ public class PaddlePurchaseCheckTests
     [Fact]
     public async Task a_checkout_opened_from_paddle_js_with_hand_made_custom_data_raises_nothing_and_the_log_says_why()
     {
-        // Recorded on pre: the Professional price paid with plan "enterprise" set in the browser.
+        // Recorded on pre: the Professional price paid with item "enterprise" set in the browser.
         var detail = await WhyIgnored(Recorded("transaction-completed-web"));
 
         detail.Should().Be($"transaction.completed evt_01m6px66akqw75wpc7q6qc003b: {Unsigned}");
@@ -65,12 +65,12 @@ public class PaddlePurchaseCheckTests
     }
 
     [Fact]
-    public async Task a_browser_checkout_reusing_the_signature_of_the_buyers_own_checkout_with_another_plan_raises_nothing()
+    public async Task a_browser_checkout_reusing_the_signature_of_the_buyers_own_checkout_with_another_item_raises_nothing()
     {
-        // The buyer's own checkout of this price was signed for "professional"; they changed the plan and kept the signature.
+        // The buyer's own checkout of this price was signed for "professional"; they changed the item and kept the signature.
         var body = WithCustomData(
-            PaddleTestHost.WithCheckoutSignature(WithCustomData(Recorded("transaction-completed-web"), "plan", "professional")),
-            "plan",
+            PaddleTestHost.WithCheckoutSignature(WithCustomData(Recorded("transaction-completed-web"), "item", "professional")),
+            "item",
             "enterprise");
 
         (await WhyIgnored(body)).Should().EndWith(DoesNotVerify);
@@ -91,7 +91,7 @@ public class PaddlePurchaseCheckTests
     [InlineData("product_id", "authstack")]
     public async Task a_browser_checkout_that_adds_or_changes_app_data_after_signing_raises_nothing(string key, string value)
     {
-        var signed = PaddleTestHost.WithCheckoutSignature(WithCustomData(Recorded("transaction-completed-web"), "plan", "professional"));
+        var signed = PaddleTestHost.WithCheckoutSignature(WithCustomData(Recorded("transaction-completed-web"), "item", "professional"));
 
         (await WhyIgnored(WithCustomData(signed, key, value))).Should().EndWith(DoesNotVerify);
     }
@@ -146,21 +146,21 @@ public class PaddlePurchaseCheckTests
     [Fact]
     public async Task a_checkout_made_by_create_checkout_raises_purchased_with_the_prices_it_bought()
     {
-        // The recorded checkout, with the custom_data CreateCheckoutAsync now sends for the same buyer, plan and price.
+        // The recorded checkout, with the custom_data CreateCheckoutAsync now sends for the same buyer, item and price.
         var recorded = JsonNode.Parse(Recorded("transaction-completed-api"))!.AsObject();
         var stamped = recorded["data"]!["custom_data"]!.AsObject();
         var appData = stamped
-            .Where(pair => pair.Key is not ("subject" or "plan"))
+            .Where(pair => pair.Key is not ("subject" or "item"))
             .ToDictionary(pair => pair.Key, pair => pair.Value!.GetValue<string>());
 
         var http = new FakePaddleHttp(HttpStatusCode.OK, """{"data":{"id":"txn_01m6pwkxz4hv5a873wdsdb5j3n"}}""");
         await PaddleTestHost.Provider(http).CreateCheckoutAsync(new CheckoutRequest(
-            ProfessionalPrice, stamped["subject"]!.GetValue<string>(), stamped["plan"]!.GetValue<string>(), appData));
+            ProfessionalPrice, stamped["subject"]!.GetValue<string>(), stamped["item"]!.GetValue<string>(), appData));
         recorded["data"]!["custom_data"] = JsonNode.Parse(http.Only.Body!)!["custom_data"]!.DeepClone();
 
         var purchased = (await PaddleTestHost.SignalFor(recorded.ToJsonString())).Should().BeOfType<Purchased>().Subject;
 
-        purchased.Plan.Should().Be("professional");
+        purchased.Item.Should().Be("professional");
         purchased.Subject.Should().Be("scrub-subject-fb34546a03fa");
         purchased.AppData.Should().BeEquivalentTo(appData, "the signature is PaySignal's, not app data");
         purchased.PriceIds.Should().Equal(ProfessionalPrice);

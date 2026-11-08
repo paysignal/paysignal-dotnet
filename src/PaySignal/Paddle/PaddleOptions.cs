@@ -24,7 +24,7 @@ public sealed class PaddleOptions
 
     /// <summary>
     /// The secret each checkout's own data is signed with. <c>CreateCheckoutAsync</c> stamps a signature of the
-    /// subject, the plan, the app data and the price into the transaction's <c>custom_data</c>, and a completed
+    /// subject, the item, the app data and the price into the transaction's <c>custom_data</c>, and a completed
     /// transaction raises <see cref="Purchased"/> only when that signature verifies. While it is empty no checkout
     /// can start and no purchase is raised. A long random value of its own, kept on the server: not derived from
     /// <see cref="ApiKey"/>, since Paddle redelivers a webhook for days and a key rotated meanwhile would drop a
