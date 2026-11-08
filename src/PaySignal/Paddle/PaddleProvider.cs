@@ -100,7 +100,7 @@ public sealed class PaddleProvider : IPaymentProvider
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.PriceId);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Subject);
-        ArgumentException.ThrowIfNullOrWhiteSpace(request.Plan);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Item);
 
         // Refused before Paddle is asked: an unsigned checkout could be paid, and its purchase would then
         // raise nothing.
@@ -270,7 +270,7 @@ public sealed class PaddleProvider : IPaymentProvider
         var customData = new JsonObject
         {
             [PaddleEvents.SubjectKey] = request.Subject,
-            [PaddleEvents.PlanKey] = request.Plan,
+            [PaddleEvents.ItemKey] = request.Item,
         };
 
         foreach (var (key, value) in appData)
@@ -286,7 +286,7 @@ public sealed class PaddleProvider : IPaymentProvider
         }
 
         customData[PaddleEvents.SignatureKey] =
-            CheckoutSignature.Sign(signingKey, request.PriceId, request.Subject, request.Plan, appData);
+            CheckoutSignature.Sign(signingKey, request.PriceId, request.Subject, request.Item, appData);
         return customData;
     }
 

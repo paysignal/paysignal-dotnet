@@ -5,7 +5,7 @@ namespace PaySignal.Tests;
 
 /// <summary>
 /// <see cref="CheckoutSession"/> serialises to the spec's <c>CheckoutSession</c>, the shape
-/// <c>&lt;paysignal-checkout&gt;</c> reads, so an app's checkout route can answer with it as it is: under
+/// <c>&lt;paysignal-buy&gt;</c> reads, so an app's checkout route can answer with it as it is: under
 /// ASP.NET Core's own JSON defaults, and under a naming policy an app has set for the rest of its API.
 /// </summary>
 public class CheckoutSessionTests

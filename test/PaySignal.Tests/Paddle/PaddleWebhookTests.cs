@@ -29,7 +29,7 @@ public class PaddleWebhookTests
             "items": [ { "price": { "id": "pri_pro" }, "quantity": 1 } ],
             "custom_data": {
               "subject": "user-1",
-              "plan": "professional",
+              "item": "professional",
               "account_id": "acct-1",
               "product_id": "lpdf",
               "context_name": "My System",
@@ -49,7 +49,7 @@ public class PaddleWebhookTests
         var purchased = signal.Should().BeOfType<Purchased>().Subject;
         purchased.Provider.Should().Be("paddle");
         purchased.Subject.Should().Be("user-1");
-        purchased.Plan.Should().Be("professional");
+        purchased.Item.Should().Be("professional");
         purchased.Refs.Should().Be(new PaymentRefs("txn_first_1", "sub_1", "ctm_1"));
         purchased.TermEndsAt.Should().Be(DateTimeOffset.Parse("2027-09-25T00:00:00Z"));
         purchased.EventId.Should().Be("evt_1");
@@ -87,7 +87,7 @@ public class PaddleWebhookTests
     {
         var body = PaddleTestHost.WithCheckoutSignature("""
             {"event_type":"transaction.completed","data":{"id":"txn_1","origin":"api","subscription_id":null,
-             "items":[{"price":{"id":"pri_pro"}}],"custom_data":{"subject":"user-1","plan":"pro"}}}
+             "items":[{"price":{"id":"pri_pro"}}],"custom_data":{"subject":"user-1","item":"pro"}}}
             """);
 
         var purchased = (await PaddleTestHost.SignalFor(body)).Should().BeOfType<Purchased>().Subject;
@@ -99,9 +99,9 @@ public class PaddleWebhookTests
     [Theory]
     [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web"}}""")]
     [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web","custom_data":null}}""")]
-    [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web","custom_data":{"plan":"pro"}}}""")]
+    [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web","custom_data":{"item":"pro"}}}""")]
     [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web","custom_data":{"subject":"user-1"}}}""")]
-    [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web","custom_data":{"subject":"","plan":"pro"}}}""")]
+    [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web","custom_data":{"subject":"","item":"pro"}}}""")]
     public async Task a_transaction_that_did_not_come_from_one_of_the_apps_checkouts_raises_nothing(string body)
     {
         (await PaddleTestHost.SignalFor(body)).Should().BeNull();
@@ -140,7 +140,7 @@ public class PaddleWebhookTests
     {
         var body = Renewal.Replace(
             "\"billing_period\"",
-            "\"custom_data\": { \"subject\": \"user-1\", \"plan\": \"pro\" }, \"billing_period\"");
+            "\"custom_data\": { \"subject\": \"user-1\", \"item\": \"pro\" }, \"billing_period\"");
 
         (await PaddleTestHost.SignalFor(body)).Should().BeOfType<Renewed>();
     }
@@ -678,7 +678,7 @@ public class PaddleWebhookTests
         var detail = await DetailOfIgnored(body);
 
         detail.Should().Be(
-            "transaction.completed evt_6: its custom_data does not carry both subject and plan, so it did not come from a PaySignal checkout.");
+            "transaction.completed evt_6: its custom_data does not carry both subject and item, so it did not come from a PaySignal checkout.");
         detail.Should().NotContain("user-1", "the reason names the event, never anything the buyer supplied");
     }
 

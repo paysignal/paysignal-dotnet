@@ -170,7 +170,7 @@
         "updated_at": "2026-11-05T22:27:35.375138233Z",
         "business_id": null,
         "custom_data": {
-            "plan": "enterprise",
+            "item": "enterprise",
             "subject": "scrub-subject-fb34546a03fa",
             "account_id": "00000000-0000-4000-8000-08cb0371d9c6",
             "product_id": "lpdf",

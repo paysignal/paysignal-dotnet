@@ -38,7 +38,7 @@ public class PaddleProviderCallsTests
     }
 
     [Fact]
-    public async Task checkout_stamps_the_subject_the_plan_and_the_apps_own_data_into_custom_data()
+    public async Task checkout_stamps_the_subject_the_item_and_the_apps_own_data_into_custom_data()
     {
         var http = OkTransaction();
         var appData = new Dictionary<string, string> { ["account_id"] = "acct-1", ["product_id"] = "lpdf" };
@@ -47,13 +47,13 @@ public class PaddleProviderCallsTests
 
         var customData = BodyOf(http.Only).GetProperty("custom_data");
         customData.GetProperty("subject").GetString().Should().Be("user-123");
-        customData.GetProperty("plan").GetString().Should().Be("professional");
+        customData.GetProperty("item").GetString().Should().Be("professional");
         customData.GetProperty("account_id").GetString().Should().Be("acct-1");
         customData.GetProperty("product_id").GetString().Should().Be("lpdf");
     }
 
     [Fact]
-    public async Task checkout_signs_the_subject_the_plan_the_apps_own_data_and_the_price_in_custom_data()
+    public async Task checkout_signs_the_subject_the_item_the_apps_own_data_and_the_price_in_custom_data()
     {
         var http = OkTransaction();
         var appData = new Dictionary<string, string> { ["account_id"] = "acct-1", ["product_id"] = "lpdf" };
@@ -156,7 +156,7 @@ public class PaddleProviderCallsTests
 
     [Theory]
     [InlineData("subject")]
-    [InlineData("plan")]
+    [InlineData("item")]
     [InlineData("signature")]
     public async Task checkout_refuses_app_data_using_a_key_paysignal_stamps_itself(string key)
     {
@@ -459,7 +459,7 @@ public class PaddleProviderCallsTests
         """;
 
     private const string OurCustomData =
-        """{"subject":"user-123","plan":"professional","account_id":"acct-1","product_id":"lpdf"}""";
+        """{"subject":"user-123","item":"professional","account_id":"acct-1","product_id":"lpdf"}""";
 
     private const string YearlyPeriod = """{ "starts_at": "2026-11-05T00:00:00Z", "ends_at": "2027-11-05T00:00:00Z" }""";
 
@@ -495,7 +495,7 @@ public class PaddleProviderCallsTests
         lookup.IsCompleted.Should().BeTrue();
         var purchase = lookup.Purchase.Should().NotBeNull().And.Subject.As<Purchased>();
         purchase.Subject.Should().Be("user-123");
-        purchase.Plan.Should().Be("professional");
+        purchase.Item.Should().Be("professional");
         purchase.Refs.Should().Be(new PaymentRefs("txn-1", "sub-1", "cust-1"));
         purchase.AppData["account_id"].Should().Be("acct-1");
         purchase.PriceIds.Should().Equal("pri_pro");

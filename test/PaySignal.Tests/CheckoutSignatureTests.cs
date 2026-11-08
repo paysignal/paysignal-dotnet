@@ -20,10 +20,10 @@ public class CheckoutSignatureTests
     private static string Sign(
         string priceId = "pri_pro",
         string subject = "user-1",
-        string plan = "professional",
+        string item = "professional",
         IReadOnlyDictionary<string, string>? appData = null,
         string key = Key) =>
-        CheckoutSignature.Sign(key, priceId, subject, plan, appData ?? AppData);
+        CheckoutSignature.Sign(key, priceId, subject, item, appData ?? AppData);
 
     [Fact]
     public void version_1_signs_known_data_the_same_as_ever()
@@ -44,7 +44,7 @@ public class CheckoutSignatureTests
     {
         { "price", Sign(priceId: "pri_enterprise") },
         { "subject", Sign(subject: "user-2") },
-        { "plan", Sign(plan: "enterprise") },
+        { "item", Sign(item: "enterprise") },
         { "an app data value", Sign(appData: new Dictionary<string, string>(AppData) { ["account_id"] = "acct-2" }) },
         { "an app data key added", Sign(appData: new Dictionary<string, string>(AppData) { ["license_id"] = "lic-1" }) },
         { "an app data key dropped", Sign(appData: AppData.Where(pair => pair.Key != "account_id").ToDictionary()) },
@@ -61,8 +61,8 @@ public class CheckoutSignatureTests
     [Fact]
     public void one_field_cannot_run_into_the_next()
     {
-        Sign(subject: "user-1|pro", plan: "fessional").Should().NotBe(Sign(subject: "user-1|", plan: "professional"));
-        Sign(subject: "ab", plan: "c").Should().NotBe(Sign(subject: "a", plan: "bc"));
+        Sign(subject: "user-1|pro", item: "fessional").Should().NotBe(Sign(subject: "user-1|", item: "professional"));
+        Sign(subject: "ab", item: "c").Should().NotBe(Sign(subject: "a", item: "bc"));
     }
 
     [Fact]

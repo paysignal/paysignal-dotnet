@@ -58,7 +58,7 @@ the same made-up id in every file and the payloads still agree with each other:
 | The buyer's ids: customer, address, business, saved payment method (Paddle `ctm_`, `add_`, `biz_`, `paymtd_`) and the processor's ids for the card | An id of the same form containing `scrub`, such as `ctm_01scrub…` or `00000000-0000-4000-8000-…` |
 | The card: holder's name, last four digits, expiry | `scrubbed`, `0000`, 12/2030 |
 | An address or an email address | `scrubbed`, `00000`, `buyer@example.com` |
-| The app's `custom_data`: the `subject`, and any value shaped like an id | `scrub-subject-…`, or an id of the same form. Words, such as the plan, are kept |
+| The app's `custom_data`: the `subject`, and any value shaped like an id | `scrub-subject-…`, or an id of the same form. Words, such as the item, are kept |
 | URLs | `https://checkout.example.com/?_ptxn=<transaction>` for a checkout link, `https://example.com/scrubbed` for any other |
 
 Ids of the payment itself (transactions, subscriptions, adjustments, events, prices, products) are kept: they

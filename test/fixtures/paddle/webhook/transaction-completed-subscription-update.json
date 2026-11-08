@@ -256,7 +256,7 @@
         "updated_at": "2026-11-06T01:16:07.201845372Z",
         "business_id": null,
         "custom_data": {
-            "plan": "professional",
+            "item": "professional",
             "subject": "scrub-subject-fb34546a03fa",
             "account_id": "00000000-0000-4000-8000-08cb0371d9c6",
             "product_id": "lpdf",

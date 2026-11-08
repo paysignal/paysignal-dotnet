@@ -13,11 +13,11 @@ internal static class PaddleEvents
 
     // The keys the library stamps into custom_data itself. Everything else in there is the app's.
     public const string SubjectKey = "subject";
-    public const string PlanKey = "plan";
+    public const string ItemKey = "item";
     public const string SignatureKey = "signature";
 
     /// <summary>The <c>custom_data</c> keys PaySignal stamps itself, which the app's own data may not use.</summary>
-    public static readonly IReadOnlyList<string> ReservedKeys = [SubjectKey, PlanKey, SignatureKey];
+    public static readonly IReadOnlyList<string> ReservedKeys = [SubjectKey, ItemKey, SignatureKey];
 
     // The origins of a transaction a checkout makes: one opened from Paddle.js, or one the app created through
     // the API. Paddle copies a subscription's custom_data onto the transactions it makes for that subscription
@@ -180,7 +180,7 @@ internal static class PaddleEvents
     /// <remarks>
     /// <c>custom_data</c> is set by whoever opens the checkout, and Paddle.js opens one for any price with
     /// any data, so it is taken only with the signature <c>CreateCheckoutAsync</c> stamped on it. That
-    /// signature covers the subject, the plan, the app data and the price, so a value changed or added in
+    /// signature covers the subject, the item, the app data and the price, so a value changed or added in
     /// the browser, or a payment for another price, fails it.
     /// </remarks>
     /// <param name="transaction">The transaction payload.</param>
@@ -213,10 +213,10 @@ internal static class PaddleEvents
 
         var customData = transaction.ObjectOf("custom_data");
         var subject = customData?.TextOf(SubjectKey);
-        var plan = customData?.TextOf(PlanKey);
-        if (customData is not { } stamped || subject is null || plan is null)
+        var item = customData?.TextOf(ItemKey);
+        if (customData is not { } stamped || subject is null || item is null)
         {
-            whyNot = $"its custom_data does not carry both {SubjectKey} and {PlanKey}, so it did not come from a PaySignal checkout.";
+            whyNot = $"its custom_data does not carry both {SubjectKey} and {ItemKey}, so it did not come from a PaySignal checkout.";
             return false;
         }
 
@@ -235,7 +235,7 @@ internal static class PaddleEvents
 
         var appData = AppDataOf(stamped);
         var priceIds = PriceIdsOf(transaction);
-        if (!priceIds.Any(priceId => CheckoutSignature.Verifies(signature, checkoutSigningKey, priceId, subject, plan, appData)))
+        if (!priceIds.Any(priceId => CheckoutSignature.Verifies(signature, checkoutSigningKey, priceId, subject, item, appData)))
         {
             whyNot = $"its {SignatureKey} does not verify with this app's CheckoutSigningKey against its custom_data and the prices "
                 + "it bought: the custom_data was changed after checkout, it paid for another price, or it was signed with another key.";
@@ -246,7 +246,7 @@ internal static class PaddleEvents
             ProviderName,
             RefsOf(transaction),
             subject,
-            plan,
+            item,
             appData,
             // Paddle's own term end for the period just purchased: authoritative, and better than
             // any length an app computes. Absent on a one-off transaction.
