@@ -53,8 +53,10 @@ points at this app. For Stripe:
 
 A `sk_test_` key is for test mode. `WebhookSecret` is the signing secret of
 the Stripe webhook endpoint that points at this app, shown when the endpoint
-is made. `CheckoutSigningKey` is a long random secret of your own, such as
-`openssl rand -base64 32`, the same on every instance.
+is made.
+
+For either provider, `CheckoutSigningKey` is a long random secret of your own,
+such as `openssl rand -base64 32`, the same on every instance.
 
 ## Use
 

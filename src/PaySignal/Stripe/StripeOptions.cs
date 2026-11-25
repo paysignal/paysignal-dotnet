@@ -8,8 +8,8 @@ public sealed class StripeOptions
 
     /// <summary>
     /// Stripe's secret key: <c>sk_test_…</c> or <c>sk_live_…</c>, or a restricted key (<c>rk_…</c>) with the
-    /// permissions the README lists. Whether it is a test or a live key picks the mode: Stripe has one API host for
-    /// both. A secret; it never reaches the browser.
+    /// permissions the docs' Stripe setup page lists. Whether it is a test or a live key picks the mode: Stripe has one
+    /// API host for both. A secret; it never reaches the browser.
     /// </summary>
     public string? SecretKey { get; set; }
 

@@ -5,7 +5,7 @@ namespace PaySignal.Tests;
 
 /// <summary>
 /// The core names no provider. Providers sit in folders of their own inside the one package
-/// (<c>Paddle/</c>, later <c>Stripe/</c>), so the compiler no longer keeps them apart from the core;
+/// (<c>Paddle/</c>, <c>Stripe/</c>), so the compiler no longer keeps them apart from the core;
 /// this does. It is what lets a second provider be split into its own package later without
 /// untangling anything first.
 /// </summary>
