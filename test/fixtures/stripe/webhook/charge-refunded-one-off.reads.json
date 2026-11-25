@@ -1,0 +1,4 @@
+{
+    "GET /v1/refunds?charge=ch_3Ufgcf8TvY565vhy12JBhNOF&limit=1": "list-refunds-one-off",
+    "GET /v1/checkout/sessions?payment_intent=pi_3Ufgcf8TvY565vhy1qJRKSA5": "list-checkout-sessions-one-off"
+}

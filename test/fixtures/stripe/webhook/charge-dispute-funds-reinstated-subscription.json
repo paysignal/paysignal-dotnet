@@ -1,0 +1,126 @@
+{
+    "id": "evt_1Ufgfe8TvY565vhyMv9HZLai",
+    "object": "event",
+    "api_version": "2026-11-18.endive",
+    "created": 1795614938,
+    "data": {
+        "object": {
+            "id": "du_1UfgdY8TvY565vhyIbtLcuS6",
+            "object": "dispute",
+            "amount": 2000,
+            "balance_transaction": "txn_1UfgdY8TvY565vhyGLkWBPbD",
+            "balance_transactions": [
+                {
+                    "id": "txn_1UfgdY8TvY565vhyGLkWBPbD",
+                    "object": "balance_transaction",
+                    "amount": -2000,
+                    "available_on": 1796169600,
+                    "balance_type": "payments",
+                    "created": 1795614808,
+                    "currency": "usd",
+                    "description": "Chargeback withdrawal for ch_3UfgdX8TvY565vhy0dPTmsus",
+                    "exchange_rate": null,
+                    "fee": 1500,
+                    "fee_details": [
+                        {
+                            "amount": 1500,
+                            "application": null,
+                            "currency": "usd",
+                            "description": "Dispute fee",
+                            "type": "stripe_fee"
+                        }
+                    ],
+                    "net": -3500,
+                    "reporting_category": "dispute",
+                    "source": "du_1UfgdY8TvY565vhyIbtLcuS6",
+                    "status": "pending",
+                    "type": "adjustment"
+                },
+                {
+                    "id": "txn_1Ufgfe8TvY565vhyPoSD295B",
+                    "object": "balance_transaction",
+                    "amount": 2000,
+                    "available_on": 1796169600,
+                    "balance_type": "payments",
+                    "created": 1795614937,
+                    "currency": "usd",
+                    "description": "Chargeback reversal for ch_3UfgdX8TvY565vhy0dPTmsus",
+                    "exchange_rate": null,
+                    "fee": 0,
+                    "fee_details": [],
+                    "net": 2000,
+                    "reporting_category": "dispute_reversal",
+                    "source": "du_1UfgdY8TvY565vhyIbtLcuS6",
+                    "status": "pending",
+                    "type": "adjustment"
+                }
+            ],
+            "charge": "ch_3UfgdX8TvY565vhy0dPTmsus",
+            "created": 1795614808,
+            "currency": "usd",
+            "enhanced_eligibility_types": [],
+            "evidence": {
+                "access_activity_log": null,
+                "appeal": null,
+                "billing_address": "scrubbed",
+                "cancellation_policy": null,
+                "cancellation_policy_disclosure": null,
+                "cancellation_rebuttal": null,
+                "customer_communication": null,
+                "customer_email_address": "buyer@example.com",
+                "customer_name": "scrubbed",
+                "customer_purchase_ip": null,
+                "customer_signature": null,
+                "duplicate_charge_documentation": null,
+                "duplicate_charge_explanation": null,
+                "duplicate_charge_id": null,
+                "enhanced_evidence": {},
+                "product_description": "Subscription creation",
+                "receipt": null,
+                "refund_policy": null,
+                "refund_policy_disclosure": null,
+                "refund_refusal_explanation": null,
+                "service_date": null,
+                "service_documentation": null,
+                "shipping_address": null,
+                "shipping_carrier": null,
+                "shipping_date": null,
+                "shipping_documentation": null,
+                "shipping_tracking_number": null,
+                "uncategorized_file": null,
+                "uncategorized_text": "winning_evidence"
+            },
+            "evidence_details": {
+                "due_by": 1796342399,
+                "enhanced_eligibility": {},
+                "has_evidence": true,
+                "past_due": false,
+                "submission_count": 1,
+                "submission_method": "manual"
+            },
+            "intended_submission_method": "prefer_manual",
+            "is_charge_refundable": true,
+            "livemode": false,
+            "metadata": {},
+            "payment_intent": "pi_3UfgdX8TvY565vhy0Y00yRPW",
+            "payment_method_details": {
+                "card": {
+                    "brand": "visa",
+                    "case_type": "chargeback",
+                    "network": "visa",
+                    "network_reason_code": "10.4"
+                },
+                "type": "card"
+            },
+            "reason": "fraudulent",
+            "status": "won"
+        }
+    },
+    "livemode": false,
+    "pending_webhooks": 2,
+    "request": {
+        "id": null,
+        "idempotency_key": null
+    },
+    "type": "charge.dispute.funds_reinstated"
+}

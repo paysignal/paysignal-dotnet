@@ -1,0 +1,5 @@
+{
+    "GET /v1/refunds?charge=ch_3Ufgfp8TvY565vhy1gKaNCne&limit=1": "list-refunds-renewal",
+    "GET /v1/checkout/sessions?payment_intent=pi_3Ufgfp8TvY565vhy1BPslLMK": "list-checkout-sessions-empty",
+    "GET /v1/invoice_payments?payment[type]=payment_intent&payment[payment_intent]=pi_3Ufgfp8TvY565vhy1BPslLMK&expand[]=data.invoice": "list-invoice-payments-renewal"
+}

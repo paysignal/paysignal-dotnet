@@ -1,0 +1,12 @@
+{
+    "signal": "Refunded",
+    "provider": "stripe",
+    "refs": {
+        "transactionId": "cs_test_a0k0xsM6fRgMoDYE4xlWGb78QyrNPU6XTHc6RbvZQ8eUH80Vy77eCb0RFz",
+        "subscriptionId": null,
+        "customerId": "cus_scrub019086fa890d6a",
+        "adjustmentId": "re_3Ufgcf8TvY565vhy1WlakCUQ"
+    },
+    "eventId": "evt_3Ufgcf8TvY565vhy1BVThEpu",
+    "occurredAt": "2026-11-25T13:55:27Z"
+}

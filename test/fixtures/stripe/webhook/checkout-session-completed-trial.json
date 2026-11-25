@@ -1,0 +1,152 @@
+{
+    "id": "evt_1UfgdR8TvY565vhy7xFgQAvP",
+    "object": "event",
+    "api_version": "2026-11-18.endive",
+    "created": 1795614801,
+    "data": {
+        "object": {
+            "id": "cs_test_a0GrKd8eUE3CC1KzNC0shUGkPXjMxeIuxnwHDkmxPVybvHFvow7E88HP37",
+            "object": "checkout.session",
+            "adaptive_pricing": {
+                "enabled": true
+            },
+            "after_expiration": null,
+            "allow_promotion_codes": null,
+            "allowed_payment_method_types": null,
+            "amount_subtotal": 0,
+            "amount_total": 0,
+            "automatic_tax": {
+                "address_collection_precision": null,
+                "enabled": false,
+                "liability": null,
+                "provider": null,
+                "status": null
+            },
+            "billing_address_collection": null,
+            "branding_settings": {
+                "background_color": "#ffffff",
+                "border_style": "rounded",
+                "button_color": "#0074d4",
+                "display_name": "Codesense LLC sandbox",
+                "font_family": "default",
+                "icon": null,
+                "logo": null
+            },
+            "cancel_url": "https://example.com/scrubbed",
+            "client_reference_id": "scrub-subject-d518a863a5f6",
+            "client_secret": null,
+            "collected_information": {
+                "business_name": null,
+                "individual_name": null,
+                "shipping_details": null
+            },
+            "consent": null,
+            "consent_collection": null,
+            "created": 1795614798,
+            "currency": "usd",
+            "currency_conversion": null,
+            "custom_fields": [],
+            "custom_text": {
+                "after_submit": null,
+                "shipping_address": null,
+                "submit": null,
+                "terms_of_service_acceptance": null
+            },
+            "customer": "cus_scrubf59debf14b2ccd",
+            "customer_account": null,
+            "customer_creation": "always",
+            "customer_details": {
+                "address": {
+                    "city": "scrubbed",
+                    "country": "US",
+                    "line1": "scrubbed",
+                    "line2": null,
+                    "postal_code": "00000",
+                    "state": null
+                },
+                "business_name": null,
+                "email": "buyer@example.com",
+                "individual_name": null,
+                "name": "scrubbed",
+                "phone": null,
+                "tax_exempt": "none",
+                "tax_ids": []
+            },
+            "customer_email": null,
+            "discounts": [],
+            "expires_at": 1795701197,
+            "integration_identifier": null,
+            "invoice": "in_1UfgdP8TvY565vhyRed1K1eG",
+            "invoice_creation": null,
+            "livemode": false,
+            "locale": null,
+            "managed_payments": {
+                "enabled": false
+            },
+            "marketing_attributions": null,
+            "metadata": {
+                "subject": "scrub-subject-d518a863a5f6",
+                "account_id": "scrub-865e82591fd8",
+                "item": "team",
+                "signature": "v1:c2249e7d3b7e194606993aa0b4cf84735b2a4962e1e163ac2dbcb740e1624227"
+            },
+            "mode": "subscription",
+            "origin_context": null,
+            "payment_intent": null,
+            "payment_link": null,
+            "payment_method_collection": "always",
+            "payment_method_configuration_details": {
+                "id": "pmc_1UfgLF8TvY565vhylHPQrtdD",
+                "parent": null
+            },
+            "payment_method_options": {
+                "card": {
+                    "request_three_d_secure": "automatic"
+                }
+            },
+            "payment_method_types": [
+                "card",
+                "klarna",
+                "link",
+                "cashapp",
+                "amazon_pay"
+            ],
+            "payment_status": "paid",
+            "permissions": null,
+            "phone_number_collection": {
+                "enabled": false
+            },
+            "recovered_from": null,
+            "saved_payment_method_options": {
+                "allow_redisplay_filters": [
+                    "always"
+                ],
+                "payment_method_remove": "disabled",
+                "payment_method_save": null
+            },
+            "setup_intent": null,
+            "shipping_address_collection": null,
+            "shipping_cost": null,
+            "shipping_options": [],
+            "status": "complete",
+            "submit_type": null,
+            "subscription": "sub_1UfgdQ8TvY565vhytLqbOOo2",
+            "success_url": "https://checkout.example.com/?_ptxn={CHECKOUT_SESSION_ID}",
+            "total_details": {
+                "amount_discount": 0,
+                "amount_shipping": 0,
+                "amount_tax": 0
+            },
+            "ui_mode": "hosted_page",
+            "url": null,
+            "wallet_options": null
+        }
+    },
+    "livemode": false,
+    "pending_webhooks": 2,
+    "request": {
+        "id": null,
+        "idempotency_key": null
+    },
+    "type": "checkout.session.completed"
+}

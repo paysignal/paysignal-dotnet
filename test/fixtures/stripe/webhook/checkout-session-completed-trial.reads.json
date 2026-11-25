@@ -1,0 +1,3 @@
+{
+    "GET /v1/checkout/sessions/cs_test_a0GrKd8eUE3CC1KzNC0shUGkPXjMxeIuxnwHDkmxPVybvHFvow7E88HP37?expand[]=line_items&expand[]=invoice": "get-checkout-session-trial"
+}

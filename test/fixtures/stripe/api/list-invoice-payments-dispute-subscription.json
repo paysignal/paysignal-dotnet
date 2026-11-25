@@ -1,0 +1,198 @@
+{
+    "object": "list",
+    "data": [
+        {
+            "id": "inpay_1UfgdZ8TvY565vhyDPSl1XPD",
+            "object": "invoice_payment",
+            "amount_paid": 2000,
+            "amount_requested": 2000,
+            "created": 1795614806,
+            "currency": "usd",
+            "invoice": {
+                "id": "in_1UfgdX8TvY565vhyPtkhWOZv",
+                "object": "invoice",
+                "account_country": "US",
+                "account_name": "Codesense LLC sandbox",
+                "account_tax_ids": null,
+                "amount_due": 2000,
+                "amount_overpaid": 0,
+                "amount_paid": 2000,
+                "amount_remaining": 0,
+                "amount_shipping": 0,
+                "application": null,
+                "attempt_count": 0,
+                "attempted": true,
+                "auto_advance": false,
+                "automatic_tax": {
+                    "disabled_reason": null,
+                    "enabled": false,
+                    "liability": null,
+                    "provider": null,
+                    "status": null
+                },
+                "automatically_finalizes_at": null,
+                "billing_reason": "subscription_create",
+                "collection_method": "charge_automatically",
+                "created": 1795614806,
+                "currency": "usd",
+                "custom_fields": null,
+                "customer": "cus_scrub216a13e17f0b57",
+                "customer_account": null,
+                "customer_address": {
+                    "city": "scrubbed",
+                    "country": "US",
+                    "line1": "scrubbed",
+                    "line2": null,
+                    "postal_code": "00000",
+                    "state": null
+                },
+                "customer_email": "buyer@example.com",
+                "customer_name": "scrubbed",
+                "customer_phone": null,
+                "customer_shipping": null,
+                "customer_tax_exempt": "none",
+                "customer_tax_ids": [],
+                "default_payment_method": null,
+                "default_source": null,
+                "default_tax_rates": [],
+                "description": null,
+                "discounts": [],
+                "due_date": null,
+                "effective_at": 1795614806,
+                "ending_balance": 0,
+                "footer": null,
+                "from_invoice": null,
+                "hosted_invoice_url": "https://example.com/scrubbed",
+                "invoice_pdf": "https://example.com/scrubbed",
+                "issuer": {
+                    "type": "self"
+                },
+                "last_finalization_error": null,
+                "latest_revision": null,
+                "lines": {
+                    "object": "list",
+                    "data": [
+                        {
+                            "id": "il_1UfgdW8TvY565vhyhnsTfk20",
+                            "object": "line_item",
+                            "amount": 2000,
+                            "currency": "usd",
+                            "description": "1 × Fixture monthly (at $20.00 / month)",
+                            "discount_amounts": [],
+                            "discountable": true,
+                            "discounts": [],
+                            "invoice": "in_1UfgdX8TvY565vhyPtkhWOZv",
+                            "livemode": false,
+                            "metadata": {},
+                            "parent": {
+                                "invoice_item_details": null,
+                                "subscription_item_details": {
+                                    "invoice_item": null,
+                                    "proration": false,
+                                    "proration_details": {
+                                        "credited_items": null
+                                    },
+                                    "subscription": "sub_1UfgdZ8TvY565vhyqraJLmFK",
+                                    "subscription_item": "si_Vh4nDweGYRhRsa"
+                                },
+                                "type": "subscription_item_details"
+                            },
+                            "period": {
+                                "end": 1798206806,
+                                "start": 1795614806
+                            },
+                            "pretax_credit_amounts": [],
+                            "pricing": {
+                                "price_details": {
+                                    "price": "price_1Ufga98TvY565vhyrgQD7WkG",
+                                    "product": "prod_Vh4jXkr5wT4Yfd"
+                                },
+                                "type": "price_details",
+                                "unit_amount_decimal": "2000"
+                            },
+                            "quantity": 1,
+                            "quantity_decimal": "1",
+                            "subtotal": 2000,
+                            "taxes": []
+                        }
+                    ],
+                    "has_more": false,
+                    "total_count": 1,
+                    "url": "/v1/invoices/in_1UfgdX8TvY565vhyPtkhWOZv/lines"
+                },
+                "livemode": false,
+                "metadata": {},
+                "next_payment_attempt": null,
+                "number": "GXYUINXE-0001",
+                "on_behalf_of": null,
+                "parent": {
+                    "quote_details": null,
+                    "subscription_details": {
+                        "metadata": {},
+                        "subscription": "sub_1UfgdZ8TvY565vhyqraJLmFK"
+                    },
+                    "type": "subscription_details"
+                },
+                "payment_settings": {
+                    "default_mandate": null,
+                    "payment_method_options": {
+                        "acss_debit": null,
+                        "bancontact": null,
+                        "billie": null,
+                        "blik": null,
+                        "card": {
+                            "request_three_d_secure": "automatic"
+                        },
+                        "customer_balance": null,
+                        "konbini": null,
+                        "payto": null,
+                        "pix": null,
+                        "sepa_debit": null,
+                        "upi": null,
+                        "us_bank_account": null
+                    },
+                    "payment_method_types": null
+                },
+                "period_end": 1795614806,
+                "period_start": 1795614806,
+                "post_payment_credit_notes_amount": 0,
+                "pre_payment_credit_notes_amount": 0,
+                "receipt_number": null,
+                "rendering": null,
+                "shipping_cost": null,
+                "shipping_details": null,
+                "starting_balance": 0,
+                "statement_descriptor": null,
+                "status": "paid",
+                "status_transitions": {
+                    "finalized_at": 1795614806,
+                    "marked_uncollectible_at": null,
+                    "paid_at": 1795614807,
+                    "voided_at": null
+                },
+                "subtotal": 2000,
+                "subtotal_excluding_tax": 2000,
+                "test_clock": null,
+                "total": 2000,
+                "total_discount_amounts": [],
+                "total_excluding_tax": 2000,
+                "total_pretax_credit_amounts": [],
+                "total_taxes": [],
+                "webhooks_delivered_at": 1795614811
+            },
+            "is_default": true,
+            "livemode": false,
+            "payment": {
+                "payment_intent": "pi_3UfgdX8TvY565vhy0Y00yRPW",
+                "type": "payment_intent"
+            },
+            "status": "paid",
+            "status_transitions": {
+                "canceled_at": null,
+                "paid_at": 1795614807
+            }
+        }
+    ],
+    "has_more": false,
+    "url": "/v1/invoice_payments"
+}

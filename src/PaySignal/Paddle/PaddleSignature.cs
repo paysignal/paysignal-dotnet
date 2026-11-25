@@ -38,8 +38,11 @@ internal static class PaddleSignature
             return SignatureCheck.Malformed;
 
         // Rejecting old timestamps is what stops a captured webhook being replayed. Whole seconds
-        // on both sides, as Paddle signs them.
-        if (Math.Abs(now.ToUnixTimeSeconds() - unix) > tolerance.TotalSeconds)
+        // on both sides, as Paddle signs them. Compared against a window around now rather than by
+        // subtracting, which overflows for a timestamp near long.MinValue.
+        var nowSeconds = now.ToUnixTimeSeconds();
+        var toleranceSeconds = (long)tolerance.TotalSeconds;
+        if (unix < nowSeconds - toleranceSeconds || unix > nowSeconds + toleranceSeconds)
             return SignatureCheck.Stale;
 
         if (string.IsNullOrEmpty(digest))

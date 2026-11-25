@@ -1,0 +1,5 @@
+{
+    "GET /v1/checkout/sessions?payment_intent=pi_3UfgdX8TvY565vhy0Y00yRPW": "list-checkout-sessions-empty",
+    "GET /v1/invoice_payments?payment[type]=payment_intent&payment[payment_intent]=pi_3UfgdX8TvY565vhy0Y00yRPW&expand[]=data.invoice": "list-invoice-payments-dispute-subscription",
+    "GET /v1/checkout/sessions?subscription=sub_1UfgdZ8TvY565vhyqraJLmFK": "list-checkout-sessions-dispute-subscription"
+}

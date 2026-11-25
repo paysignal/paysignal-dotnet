@@ -1,0 +1,12 @@
+{
+    "signal": "ChargedBack",
+    "provider": "stripe",
+    "refs": {
+        "transactionId": "cs_test_a0WuEYCtSfJSiA5uZtOPrJcyKbofFmnYGwFteCJA7B0LSnC35AwEXNDOMe",
+        "subscriptionId": null,
+        "customerId": "cus_scrub0cb6185fd193a2",
+        "adjustmentId": "du_1UfgdU8TvY565vhySfQeNuhw"
+    },
+    "eventId": "evt_1UfgdV8TvY565vhy20tkScTJ",
+    "occurredAt": "2026-11-25T13:53:24Z"
+}

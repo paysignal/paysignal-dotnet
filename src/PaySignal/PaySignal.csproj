@@ -13,7 +13,7 @@
     -->
     <Version>0.4.0</Version>
     <Authors>paysignal</Authors>
-    <Description>Brings a payment provider's webhook into an ASP.NET Core app as neutral signals, and starts checkout and the customer portal from the app. Paddle today. Stores nothing.</Description>
+    <Description>Brings a payment provider's webhook into an ASP.NET Core app as neutral signals, and starts checkout and the customer portal from the app. Paddle and Stripe. Stores nothing.</Description>
     <RepositoryUrl>https://github.com/paysignal/paysignal-dotnet</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
