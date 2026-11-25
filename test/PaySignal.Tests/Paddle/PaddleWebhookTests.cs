@@ -773,6 +773,17 @@ public class PaddleWebhookTests
     }
 
     [Fact]
+    public async Task a_webhook_with_an_extreme_timestamp_is_rejected_as_stale_not_thrown()
+    {
+        // long.MinValue + Now: the gap to Now is exactly long.MinValue.
+        var request = new WebhookRequest(FirstPurchase, [new("Paddle-Signature", "ts=-9223372035054775808;h1=00")]);
+
+        var outcome = await Read(request);
+
+        outcome.Rejection.Should().Be(WebhookRejection.Stale);
+    }
+
+    [Fact]
     public async Task the_tolerance_is_a_setting()
     {
         var sixtySecondsOld = PaddleTestHost.Signed(FirstPurchase, PaddleTestHost.Now.AddSeconds(-60));

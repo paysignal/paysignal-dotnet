@@ -161,6 +161,15 @@ public class PaddleSignatureTests
         PaddleSignature.Check("ts=1234567800;h1=abcd", "{}", "secret", Now, Tolerance).Should().Be(SignatureCheck.Stale);
     }
 
+    [Theory]
+    [InlineData(long.MinValue)]
+    [InlineData(-9223372035620207918)] // long.MinValue + Now: the gap to Now is exactly long.MinValue
+    [InlineData(long.MaxValue)]
+    public void Check_reports_an_extreme_timestamp_as_stale_rather_than_failing(long ts)
+    {
+        PaddleSignature.Check($"ts={ts};h1=00", "{}", "secret", Now, Tolerance).Should().Be(SignatureCheck.Stale);
+    }
+
     [Fact]
     public void Check_reports_a_wrong_secret_as_a_mismatch()
     {

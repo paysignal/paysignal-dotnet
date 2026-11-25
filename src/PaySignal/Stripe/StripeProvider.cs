@@ -17,7 +17,7 @@ public sealed class StripeProvider : IPaymentProvider
 {
     private const string SessionsRead = "Checkout Sessions: Read";
 
-    // The session as a purchase is read expands its invoice, which a restricted key may need its own permission for.
+    // Reading a session as a purchase expands its invoice, which a restricted key may need a permission of its own for.
     private const string SessionWithInvoiceRead = "Checkout Sessions: Read and Invoices: Read";
 
     private readonly StripeOptions _options;
