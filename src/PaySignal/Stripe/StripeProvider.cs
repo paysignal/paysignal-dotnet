@@ -17,6 +17,9 @@ public sealed class StripeProvider : IPaymentProvider
 {
     private const string SessionsRead = "Checkout Sessions: Read";
 
+    // The session as a purchase is read expands its invoice, which a restricted key may need its own permission for.
+    private const string SessionWithInvoiceRead = "Checkout Sessions: Read and Invoices: Read";
+
     private readonly StripeOptions _options;
     private readonly StripeApiClient _api;
 
@@ -192,7 +195,7 @@ public sealed class StripeProvider : IPaymentProvider
         ArgumentException.ThrowIfNullOrWhiteSpace(transactionId);
 
         var session = await _api
-            .GetAsync(SessionPath(transactionId), $"read Checkout Session {transactionId}", SessionsRead, cancellationToken)
+            .GetAsync(SessionPath(transactionId), $"read Checkout Session {transactionId}", SessionWithInvoiceRead, cancellationToken)
             .ConfigureAwait(false);
 
         StripeEvents.TryReadPurchase(session, _options.CheckoutSigningKey, eventId: null, occurredAt: null, out var purchase, out _);
@@ -250,7 +253,7 @@ public sealed class StripeProvider : IPaymentProvider
 
         var sessionId = session.TextOf("id")!;
         var read = await _api
-            .FindAsync(SessionPath(sessionId), $"read Checkout Session {sessionId}, for the prices it bought", SessionsRead, cancellationToken)
+            .FindAsync(SessionPath(sessionId), $"read Checkout Session {sessionId}, for the prices it bought", SessionWithInvoiceRead, cancellationToken)
             .ConfigureAwait(false);
 
         // Sent again, it would find nothing again, so it is acknowledged rather than failed.
