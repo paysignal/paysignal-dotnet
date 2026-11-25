@@ -66,9 +66,11 @@ the same made-up id in every file and the payloads still agree with each other:
 
 | What | Becomes |
 |---|---|
-| The buyer's ids: customer, address, business, saved payment method (Paddle `ctm_`, `add_`, `biz_`, `paymtd_`; Stripe `cus_`, `pm_`, `mandate_`, and a legacy saved card's, bank account's or source's `card_`, `ba_`, `src_`) and the processor's ids for the card | An id of the same form containing `scrub`, such as `ctm_01scrub…`, `cus_scrub…` or `00000000-0000-4000-8000-…` |
+| The buyer's ids: customer, address, business, saved payment method (Paddle `ctm_`, `add_`, `biz_`, `paymtd_`; Stripe `cus_`, `pm_`, `mandate_`, a tax id's `txi_`, and a legacy saved card's, bank account's or source's `card_`, `ba_`, `src_`, under any key) and the processor's ids for the card | An id of the same form containing `scrub`, such as `ctm_01scrub…`, `cus_scrub…` or `00000000-0000-4000-8000-…` |
 | The card: holder's name, last four digits, expiry, its fingerprint, and the card network's numbers for a charge (Stripe's `network_transaction_id` and acquirer `reference`) | `scrubbed`, `0000`, 12/2030, and a made-up value starting `scrub` |
-| A name, an address, a phone number or an email address, wherever the provider puts one (Stripe's `billing_details`, `customer_details`, an invoice's `customer_*` fields, a Customer object, a dispute's `evidence`) | `scrubbed`, `00000`, `null`, `buyer@example.com` |
+| A name, an address, a phone number or an email address, wherever the provider puts one (Stripe's `billing_details`, `customer_details`, an invoice's `customer_*` fields, a dispute's `evidence`) | `scrubbed`, `00000`, `null`, `buyer@example.com` |
+| Everything inside an object that stands for the buyer: a Stripe Customer, a tax id, and a legacy saved card, bank account or Source, nested objects too | As in the other rows: a `name` or `value` anywhere inside becomes `scrubbed` |
+| Bank details: an account number or IBAN, a SEPA mandate's reference, and a refund account's holder, number, IBAN and address (Stripe's legacy bank accounts and Sources) | `scrubbed`, `00000`, `null` |
 | A business's name and the buyer's tax ids: each one's number and the name and address its verification found (Stripe's `business_name` and `individual_name`, and `value`, `verified_name` and `verified_address` in `tax_ids` and `customer_tax_ids`, a list's `data` too) | `scrubbed` |
 | The app's custom data (Paddle's `custom_data`, Stripe's `metadata`): the `subject`, Stripe's `client_reference_id`, which repeats it, and any value shaped like an id | `scrub-subject-…`, or an id of the same form. Words, such as the item, are kept |
 | URLs | `https://checkout.example.com/?_ptxn=<transaction>` for a checkout link, `https://example.com/scrubbed` for any other |
