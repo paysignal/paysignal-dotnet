@@ -1,0 +1,12 @@
+{
+    "signal": "Ended",
+    "provider": "stripe",
+    "refs": {
+        "transactionId": null,
+        "subscriptionId": "sub_1UfgdQ8TvY565vhytLqbOOo2",
+        "customerId": "cus_scrubf59debf14b2ccd",
+        "adjustmentId": null
+    },
+    "eventId": "evt_1UfgfZ8TvY565vhy5b8oCprk",
+    "occurredAt": "2026-11-25T13:55:33Z"
+}

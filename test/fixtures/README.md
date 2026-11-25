@@ -12,30 +12,40 @@ file beside it changes in the same pull request.
 
 ```
 fixtures/
-└── paddle/
-    ├── README.md                       ← each case: what it is, how it was made, what it raises
-    ├── webhook/
-    │   ├── <case>.json                 ← the webhook body, as the provider delivered it
-    │   ├── <case>.signal.json          ← the signal it raises, or "ignored"
-    │   └── <case>.reads.json           ← the API reads it needs, when it needs any
-    └── api/
-        ├── <case>.json                 ← the provider's reply to an API read
-        └── <case>.lookup.json          ← what the SDK's purchase lookup returns for it
+├── paddle/
+│   ├── README.md                       ← each case: what it is, how it was made, what it raises
+│   ├── webhook/
+│   │   ├── <case>.json                 ← the webhook body, as the provider delivered it
+│   │   ├── <case>.signal.json          ← the signal it raises, or "ignored"
+│   │   └── <case>.reads.json           ← the API reads it needs, when it needs any
+│   └── api/
+│       ├── <case>.json                 ← the provider's reply to an API read
+│       └── <case>.lookup.json          ← what the SDK's purchase lookup returns for it
+└── stripe/                             ← the same layout
 ```
 
 - **`.signal.json`** is a `Signal` as `openapi.yaml` names it (`signal`, `provider`, `refs`, `eventId`,
   `occurredAt`, and each signal's own fields), the JSON an SDK writes for the signal, or the JSON string
   `"ignored"` for a webhook that raises nothing. Every `refs` field is written out, `null` when absent. Times
   compare by instant, so `2026-11-05T22:18:17.421625Z` and `2026-11-05T22:18:17.4216250Z` are the same.
-- **`.reads.json`** names the reads an SDK makes from the provider's API to read the webhook, each with the
-  recorded read in `api/` that answers it: `{ "GET /transactions/txn_…?include=adjustments": "<read case>" }`.
-  The request is the method, then the path under the provider's API with its query string. A case without the
-  file makes no read. An SDK's test answers each read a case names with its recorded reply, and fails on any
-  other call, and on a named read that isn't made.
-- **`.lookup.json`** is `{ "completed": …, "purchased": … }`: whether the provider has taken payment and set up
-  what it bought, such as the subscription, so that `purchased` carries everything the webhook's `Purchased`
-  will; and the `Purchased` signal read from the transaction (with `eventId` and `occurredAt` null, since
-  nothing was delivered), or `null` for a transaction that did not come from one of the app's checkouts.
+- **`.reads.json`** names the reads an SDK makes from the provider's API to
+  read the webhook, each with the recorded read in `api/` that answers it:
+  `{ "GET /transactions/txn_…?include=adjustments": "<read case>" }`. The
+  request is the method, then the path under the provider's API with its
+  query string, unescaped, as `GET
+  /v1/checkout/sessions/cs_…?expand[]=line_items&expand[]=invoice`. A case
+  without the file makes no read. The reads are listed in the order an SDK
+  makes them. An SDK's test answers each read a case names with its recorded
+  reply, and fails on any other call, and on a named read that isn't made.
+- **`.lookup.json`** is `{ "completed": …, "purchased": … }`, beside each
+  recorded reply that a purchase lookup reads (Paddle's transactions,
+  Stripe's `get-checkout-session-` cases): whether the provider has taken
+  payment and set up what it bought, such as the subscription, so that
+  `purchased` carries everything the webhook's `Purchased` will; and the
+  `Purchased` signal read from it (with `eventId` and `occurredAt` null,
+  since nothing was delivered), or `null` for one that did not come from one
+  of the app's checkouts. Another reply in `api/` answers a webhook's read
+  only, and is named by a `.reads.json`.
 - A case name starting with `simulated-` was sent by the provider's webhook simulator, for an event its sandbox
   can't make. The provider's README says how each was made.
 - A case name starting with `edited-` is a recorded payload with one field changed by hand, for a state the
@@ -48,6 +58,7 @@ from the raw files:
 
 ```
 node scripts/scrub-fixtures.mjs paddle <folder of raw payloads>
+node scripts/scrub-fixtures.mjs stripe <folder of raw payloads>
 ```
 
 It replaces each value that points at a person with a made-up value derived from it, so the same real id gets
@@ -55,14 +66,15 @@ the same made-up id in every file and the payloads still agree with each other:
 
 | What | Becomes |
 |---|---|
-| The buyer's ids: customer, address, business, saved payment method (Paddle `ctm_`, `add_`, `biz_`, `paymtd_`) and the processor's ids for the card | An id of the same form containing `scrub`, such as `ctm_01scrub…` or `00000000-0000-4000-8000-…` |
-| The card: holder's name, last four digits, expiry | `scrubbed`, `0000`, 12/2030 |
-| An address or an email address | `scrubbed`, `00000`, `buyer@example.com` |
-| The app's `custom_data`: the `subject`, and any value shaped like an id | `scrub-subject-…`, or an id of the same form. Words, such as the item, are kept |
+| The buyer's ids: customer, address, business, saved payment method (Paddle `ctm_`, `add_`, `biz_`, `paymtd_`; Stripe `cus_`, `pm_`, `mandate_`) and the processor's ids for the card | An id of the same form containing `scrub`, such as `ctm_01scrub…`, `cus_scrub…` or `00000000-0000-4000-8000-…` |
+| The card: holder's name, last four digits, expiry, its fingerprint, and the card network's numbers for a charge (Stripe's `network_transaction_id` and acquirer `reference`) | `scrubbed`, `0000`, 12/2030, and a made-up value starting `scrub` |
+| A name, an address, a phone number or an email address, wherever the provider puts one (Stripe's `billing_details`, `customer_details`, an invoice's `customer_*` fields, a dispute's `evidence`) | `scrubbed`, `00000`, `null`, `buyer@example.com` |
+| The app's custom data (Paddle's `custom_data`, Stripe's `metadata`): the `subject`, Stripe's `client_reference_id`, which repeats it, and any value shaped like an id | `scrub-subject-…`, or an id of the same form. Words, such as the item, are kept |
 | URLs | `https://checkout.example.com/?_ptxn=<transaction>` for a checkout link, `https://example.com/scrubbed` for any other |
 
-Ids of the payment itself (transactions, subscriptions, adjustments, events, prices, products) are kept: they
-name nobody.
+Ids of the payment itself (transactions, sessions, invoices, charges,
+payment intents, subscriptions, adjustments, refunds, disputes, events,
+prices, products) are kept: they name nobody.
 
 A `signature` in the custom data, which an SDK stamps on its checkouts, is kept as it is. It was made with the
 app's own key over the real subject, so it no longer verifies once the subject is scrubbed, and a recorded

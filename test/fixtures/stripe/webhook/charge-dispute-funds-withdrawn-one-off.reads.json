@@ -1,0 +1,3 @@
+{
+    "GET /v1/checkout/sessions?payment_intent=pi_3UfgdT8TvY565vhy1T4aDCBq": "list-checkout-sessions-dispute-one-off"
+}

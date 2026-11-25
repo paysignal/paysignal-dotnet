@@ -1,0 +1,13 @@
+{
+    "signal": "RenewalChanged",
+    "provider": "stripe",
+    "refs": {
+        "transactionId": null,
+        "subscriptionId": "sub_1UfgdM8TvY565vhyQa2NJEU1",
+        "customerId": "cus_scrubcc2ec1326b5fc9",
+        "adjustmentId": null
+    },
+    "eventId": "evt_1Ufgfm8TvY565vhyUu2HEEab",
+    "occurredAt": "2026-11-25T13:55:45Z",
+    "willRenew": true
+}

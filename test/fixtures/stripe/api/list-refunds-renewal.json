@@ -1,0 +1,37 @@
+{
+    "object": "list",
+    "count": 1,
+    "data": [
+        {
+            "id": "re_3Ufgfp8TvY565vhy1fn4BRn6",
+            "object": "refund",
+            "amount": 2000,
+            "application": null,
+            "balance_transaction": "txn_3Ufgfp8TvY565vhy1ai06JfV",
+            "charge": "ch_3Ufgfp8TvY565vhy1gKaNCne",
+            "created": 1795614971,
+            "currency": "usd",
+            "customer": "cus_scrubcc2ec1326b5fc9",
+            "customer_account": null,
+            "destination_details": {
+                "card": {
+                    "reference": "scrub-b5071a393d24",
+                    "reference_status": "available",
+                    "reference_type": "acquirer_reference_number",
+                    "type": "refund"
+                },
+                "type": "card"
+            },
+            "metadata": {},
+            "payment_intent": "pi_3Ufgfp8TvY565vhy1BPslLMK",
+            "payment_method": "pm_scrub336d31aa080aa3",
+            "reason": null,
+            "receipt_number": null,
+            "source_transfer_reversal": null,
+            "status": "succeeded",
+            "transfer_reversal": null
+        }
+    ],
+    "has_more": false,
+    "url": "/v1/refunds"
+}
