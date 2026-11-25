@@ -20,7 +20,7 @@ It targets .NET 8.0 and later. To keep the [admin area](#admin-area)'s delivery 
 
 ## Configuration
 
-The settings go in `appsettings.json`, under `PaySignal`:
+The settings go in `appsettings.json`, under `PaySignal`. For Paddle:
 
 ```json
 {
@@ -35,18 +35,36 @@ The settings go in `appsettings.json`, under `PaySignal`:
 }
 ```
 
-`ApiUrl` is `https://sandbox-api.paddle.com` for the sandbox. `WebhookSecret` is the secret of the Paddle
-notification destination that points at this app. `CheckoutSigningKey` is a long random secret of your own, such
-as `openssl rand -base64 32`, the same on every instance.
+`ApiUrl` is `https://sandbox-api.paddle.com` for the sandbox.
+`WebhookSecret` is the secret of the Paddle notification destination that
+points at this app. For Stripe:
+
+```json
+{
+  "PaySignal": {
+    "Stripe": {
+      "SecretKey": "sk_live_…",
+      "WebhookSecret": "whsec_…",
+      "CheckoutSigningKey": "…"
+    }
+  }
+}
+```
+
+A `sk_test_` key is for test mode. `WebhookSecret` is the signing secret of
+the Stripe webhook endpoint that points at this app, shown when the endpoint
+is made. `CheckoutSigningKey` is a long random secret of your own, such as
+`openssl rand -base64 32`, the same on every instance.
 
 ## Use
 
-Register the provider and a handler for each signal your app acts on:
+Register the provider, `AddPaddle()` or `AddStripe()`, and a handler for
+each signal your app acts on:
 
 ```csharp
 builder.Services
     .AddPaySignal(builder.Configuration)   // reads the PaySignal section
-    .AddPaddle()
+    .AddPaddle()                           // or .AddStripe()
     .AddHandler<Purchased, GrantAccess>()
     .AddHandler<Ended, RevokeAccess>();
 
@@ -88,6 +106,11 @@ app.MapPost("/api/checkout", async (CheckoutBody body, ClaimsPrincipal user, IPa
 }).RequireAuthorization();
 ```
 
+With Stripe, the request also takes `ReturnUrl`: the page Stripe's hosted
+checkout sends the buyer back to, with `_ptxn` set to the session's id.
+`<paysignal-buy>` then has no `checkout-url`, and follows `checkoutUrl` to
+Stripe's page.
+
 `<paysignal-portal>` posts to the portal route, which answers where to send the buyer to manage their billing:
 
 ```csharp
@@ -108,10 +131,12 @@ The page the buyer returns to after paying can arrive before the webhook. It rea
 
 ## Admin area
 
-An opt-in page for your staff at `/paysignal/admin`, served by the same `MapPaySignal()`: every webhook delivery
-logged, this app's settings checked live against the provider's account, a reconciliation of what the provider
-sent against what arrived, counts per day, and a test event. The delivery log is the one thing PaySignal stores,
-in a DynamoDB table you create.
+An opt-in page for your staff at `/paysignal/admin`, served by the same
+`MapPaySignal()`: every webhook delivery logged, this app's settings checked
+live against the provider's account, a reconciliation of what the provider
+sent against what arrived, counts per day, and a test event from Paddle's
+simulator. The delivery log is the one thing PaySignal stores, in a DynamoDB
+table you create.
 
 ```csharp
 builder.Services
