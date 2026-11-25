@@ -62,6 +62,23 @@ public class StripeSignatureTests
         Check($"t={Now.AddSeconds(-300).ToUnixTimeSeconds()},v1={V1(Now.AddSeconds(-300))}").Should().Be(StripeSignatureCheck.Valid);
     }
 
+    [Theory]
+    [InlineData(long.MinValue)]
+    [InlineData(-9223372035054775808)]
+    [InlineData(long.MaxValue)]
+    public void an_extreme_timestamp_is_stale_rather_than_an_error(long t) =>
+        Check($"t={t},v1=00").Should().Be(StripeSignatureCheck.Stale);
+
+    [Fact]
+    public async Task an_unsigned_request_with_an_extreme_timestamp_is_rejected_not_failed()
+    {
+        var request = new WebhookRequest(Body, [new("Stripe-Signature", "t=-9223372035054775808,v1=00")]);
+
+        var outcome = await StripeTestHost.Provider(new StripeHttp()).ReadWebhookAsync(request, Now);
+
+        outcome.Rejection.Should().Be(WebhookRejection.Stale);
+    }
+
     [Fact]
     public void another_secret_a_changed_body_or_a_signature_that_is_not_hex_is_a_mismatch()
     {

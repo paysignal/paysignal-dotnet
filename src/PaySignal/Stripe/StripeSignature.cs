@@ -3,17 +3,6 @@ using System.Text;
 
 namespace PaySignal.Stripe;
 
-/// <summary>The result of checking a webhook's <c>Stripe-Signature</c> header.</summary>
-internal enum StripeSignatureCheck
-{
-    Valid,
-    SecretNotConfigured,
-    NoSignature,
-    Malformed,
-    Stale,
-    Mismatch,
-}
-
 /// <summary>
 /// Checks the <c>Stripe-Signature</c> header: <c>t=&lt;unix_timestamp&gt;,v1=&lt;hmac_sha256_hex&gt;</c>, with more
 /// <c>v1</c> entries while a secret is being rolled, and a <c>v0</c> one that is ignored. The HMAC is taken over
@@ -49,8 +38,11 @@ internal static class StripeSignature
         if (!long.TryParse(timestamp, out var unix))
             return StripeSignatureCheck.Malformed;
 
-        // Rejecting old timestamps is what stops a captured webhook being replayed.
-        if (Math.Abs(now.ToUnixTimeSeconds() - unix) > tolerance.TotalSeconds)
+        // Rejecting old timestamps is what stops a captured webhook being replayed. Compared as a range rather than a
+        // difference, which an unsigned request's extreme t could overflow.
+        var nowSeconds = now.ToUnixTimeSeconds();
+        var toleranceSeconds = (long)tolerance.TotalSeconds;
+        if (unix < nowSeconds - toleranceSeconds || unix > nowSeconds + toleranceSeconds)
             return StripeSignatureCheck.Stale;
 
         var computed = HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes($"{timestamp}.{body}"));

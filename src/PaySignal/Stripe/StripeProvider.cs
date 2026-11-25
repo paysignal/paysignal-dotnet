@@ -404,6 +404,14 @@ public sealed class StripeProvider : IPaymentProvider
                     nameof(request));
             }
 
+            // metadata[a[b]] is a nested object to Stripe, which refuses it, and a buyer would never get to pay.
+            if (key.Contains('[') || key.Contains(']'))
+            {
+                throw new ArgumentException(
+                    $"The app data key '{key}' holds a bracket, which Stripe reads as nesting: metadata keys can't contain [ or ].",
+                    nameof(request));
+            }
+
             metadata.Add(new(key, value));
         }
 

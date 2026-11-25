@@ -117,6 +117,34 @@ public class StripeProviderCallsTests
         await act.Should().ThrowAsync<ArgumentException>().WithMessage($"*'{key}' is reserved*");
     }
 
+    [Theory]
+    [InlineData("plan[tier]")]
+    [InlineData("a]")]
+    public async Task an_app_data_key_with_a_bracket_is_refused_since_stripe_reads_it_as_nesting(string key)
+    {
+        var http = new StripeHttp();
+
+        var act = () => StripeTestHost.Provider(http).CreateCheckoutAsync(Request(appData: new Dictionary<string, string> { [key] = "x" }));
+
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*can't contain [ or ]*");
+        http.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task an_empty_app_data_value_is_sent_and_signed_as_it_is_since_stripe_keeps_it()
+    {
+        var http = CheckoutHttp();
+
+        await StripeTestHost.Provider(http).CreateCheckoutAsync(Request(appData: new Dictionary<string, string> { ["note"] = "" }));
+
+        var form = http.Requests[1].Form;
+        form["metadata[note]"].Should().BeEmpty();
+        CheckoutSignature.Verifies(
+                form["metadata[signature]"], StripeTestHost.CheckoutSigningKey, "price_once", "user-42", "professional",
+                new Dictionary<string, string> { ["note"] = "" })
+            .Should().BeTrue();
+    }
+
     [Fact]
     public async Task the_portal_opens_for_the_customer_and_returns_where_the_app_says()
     {
