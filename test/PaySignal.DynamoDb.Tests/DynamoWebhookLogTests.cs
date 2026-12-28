@@ -156,6 +156,32 @@ public sealed class DynamoWebhookLogTests : IAsyncLifetime
     }
 
     [DynamoFact]
+    public async Task a_page_that_skips_an_unreadable_item_reads_on_from_where_dynamodb_stopped()
+    {
+        var log = Log();
+        await WriteAllAsync(log, Enumerable.Range(0, 3).Select(i => Entry($"e{i}", Now.AddMinutes(-1 - i))));
+
+        // Newest in the month's key, so the first query's two items hold one entry, and the page reads on
+        // from the last key DynamoDB evaluated.
+        await _client.PutItemAsync(_table, new Dictionary<string, AttributeValue>
+        {
+            ["pk"] = new() { S = "all#2100-09" },
+            ["sk"] = new() { S = "2100-09-28T12:00:00.0000000Z#bad" },
+        });
+
+        var ids = new List<string>();
+        var page = await log.ListAsync(DeliveryFilter.All, null, 1);
+        ids.AddRange(page.Entries.Select(e => e.Id));
+        while (page.NextCursor is { } cursor)
+        {
+            page = await log.ListAsync(DeliveryFilter.All, cursor, 1);
+            ids.AddRange(page.Entries.Select(e => e.Id));
+        }
+
+        ids.Should().Equal("e0", "e1", "e2");
+    }
+
+    [DynamoFact]
     public async Task a_full_last_page_offers_no_empty_page_after_it()
     {
         var log = Log();
