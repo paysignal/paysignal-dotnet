@@ -16,14 +16,14 @@ public class PaddleSetupCheckTests
     private const string SandboxKey = "pdl_sdbx_apikey_01abc";
     private const string SigningKey = "checkout_signing_key_01abc";
 
-    private static readonly SetupCheckContext Context = new("/paysignal/webhook/paddle", "my-local.codesense.dev");
+    private static readonly SetupCheckContext Context = new("/paysignal/webhook/paddle", "app.example.com");
 
     private static readonly string[] Mapped =
         ["transaction.completed", "subscription.updated", "subscription.canceled", "adjustment.created", "adjustment.updated"];
 
     private static JsonObject Destination(
         string id = "ntfset_01local",
-        string url = "https://my-local.codesense.dev/paysignal/webhook/paddle",
+        string url = "https://app.example.com/paysignal/webhook/paddle",
         string secret = Secret,
         bool active = true,
         string traffic = "platform",
@@ -159,18 +159,18 @@ public class PaddleSetupCheckTests
     public async Task no_destination_at_the_webhook_path_is_a_problem_that_lists_where_the_others_point()
     {
         var report = await RunAsync(
-            Destination(url: "https://my-local.codesense.dev/paysignal/webhooks/paddle"),
+            Destination(url: "https://app.example.com/paysignal/webhooks/paddle"),
             Destination(id: "ntfset_01email", url: "ops@example.com", type: "email"));
 
         var finding = Setting(report, "Destinations");
         finding.Status.Should().Be(SetupStatus.Problem);
-        finding.Items.Should().Equal("https://my-local.codesense.dev/paysignal/webhooks/paddle");
+        finding.Items.Should().Equal("https://app.example.com/paysignal/webhooks/paddle");
         report.Destinations.Should().BeEmpty();
     }
 
     [Theory]
-    [InlineData("https://my-pre.codesense.dev/paysignal/webhook/paddle")]
-    [InlineData("https://my-local.codesense.dev/PaySignal/Webhook/Paddle/")]
+    [InlineData("https://pre.example.com/paysignal/webhook/paddle")]
+    [InlineData("https://app.example.com/PaySignal/Webhook/Paddle/")]
     public async Task a_destination_is_matched_by_its_path_whatever_its_host(string url)
     {
         (await RunAsync(Destination(url: url))).Destinations.Should().ContainSingle();
@@ -178,7 +178,7 @@ public class PaddleSetupCheckTests
 
     [Theory]
     [InlineData("https://abc123.execute-api.eu-west-1.amazonaws.com/prod/paysignal/webhook/paddle")]
-    [InlineData("https://my-local.codesense.dev/api/paysignal/webhook/paddle/")]
+    [InlineData("https://app.example.com/api/paysignal/webhook/paddle/")]
     public async Task a_destination_behind_a_gateway_that_strips_a_prefix_is_matched(string url)
     {
         // Paddle calls the full path; the gateway passes the app only what follows its prefix.
@@ -191,7 +191,7 @@ public class PaddleSetupCheckTests
     [Fact]
     public async Task a_path_that_only_ends_in_the_same_letters_is_not_matched()
     {
-        var report = await RunAsync(Destination(url: "https://my-local.codesense.dev/x-paysignal/webhook/paddle"));
+        var report = await RunAsync(Destination(url: "https://app.example.com/x-paysignal/webhook/paddle"));
 
         report.Destinations.Should().BeEmpty();
     }
@@ -261,7 +261,7 @@ public class PaddleSetupCheckTests
     public async Task this_apps_destination_is_the_one_with_its_secret_and_comes_first()
     {
         var report = await RunAsync(
-            Destination(id: "ntfset_01pre", url: "https://my-pre.codesense.dev/paysignal/webhook/paddle", secret: OtherSecret),
+            Destination(id: "ntfset_01pre", url: "https://pre.example.com/paysignal/webhook/paddle", secret: OtherSecret),
             Destination(id: "ntfset_01local"));
 
         report.Destinations.Select(d => d.Id).Should().Equal("ntfset_01local", "ntfset_01pre");
@@ -295,7 +295,7 @@ public class PaddleSetupCheckTests
     {
         var report = await RunAsync(
             Destination(),
-            Destination(id: "ntfset_01pre", url: "https://my-pre.codesense.dev/paysignal/webhook/paddle", secret: OtherSecret));
+            Destination(id: "ntfset_01pre", url: "https://pre.example.com/paysignal/webhook/paddle", secret: OtherSecret));
 
         var json = JsonSerializer.Serialize(report);
 

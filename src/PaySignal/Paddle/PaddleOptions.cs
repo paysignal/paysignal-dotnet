@@ -37,7 +37,7 @@ public sealed class PaddleOptions
 
     /// <summary>
     /// Sent as each transaction's <c>checkout.url</c>, so the buyer lands on that page — for example
-    /// <c>https://checkout.pinner.app</c>. Unset, Paddle uses the account's default payment link.
+    /// <c>https://checkout.example.com</c>. Unset, Paddle uses the account's default payment link.
     /// </summary>
     public string? CheckoutUrl { get; set; }
 }

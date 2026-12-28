@@ -136,11 +136,11 @@ public class PaddleProviderCallsTests
     {
         var http = OkTransaction();
 
-        await PaddleTestHost.Provider(http, o => o.CheckoutUrl = "https://checkout.pinner.app")
+        await PaddleTestHost.Provider(http, o => o.CheckoutUrl = "https://checkout.example.com")
             .CreateCheckoutAsync(Checkout());
 
         BodyOf(http.Only).GetProperty("checkout").GetProperty("url").GetString()
-            .Should().Be("https://checkout.pinner.app");
+            .Should().Be("https://checkout.example.com");
     }
 
     [Fact]

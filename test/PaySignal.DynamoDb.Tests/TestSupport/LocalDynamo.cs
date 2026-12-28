@@ -6,7 +6,7 @@ namespace PaySignal.DynamoDb.Tests.TestSupport;
 
 /// <summary>
 /// DynamoDB Local, at <c>DYNAMODB_URL</c> or http://localhost:8000. CI starts one as a service; on a
-/// developer's machine it is the shared container in <c>_local</c>, and the tests skip when it is not up.
+/// developer's machine the tests skip when none is up.
 /// </summary>
 internal static class LocalDynamo
 {
@@ -32,7 +32,7 @@ internal static class LocalDynamo
     public static string? SkipReason =>
         Reachable.Value || Environment.GetEnvironmentVariable("CI") is not null
             ? null
-            : $"DynamoDB Local is not reachable at {Url}; start it with `docker compose up -d dynamodb` in _local.";
+            : $"DynamoDB Local is not reachable at {Url}; start one with `docker run -p 8000:8000 amazon/dynamodb-local`.";
 
     // DynamoDB Local accepts any credentials, but the SDK insists on having some.
     public static IAmazonDynamoDB Client() =>
