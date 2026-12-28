@@ -15,7 +15,7 @@ with this package.
 dotnet add package PaySignal
 ```
 
-It targets .NET 8.0 and later. To keep the [admin area](#admin-area)'s delivery log in DynamoDB, add
+It targets .NET 10.0 and later. To keep the [admin area](#admin-area)'s delivery log in DynamoDB, add
 `PaySignal.DynamoDb` the same way.
 
 ## Configuration
