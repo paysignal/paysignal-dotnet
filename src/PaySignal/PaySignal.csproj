@@ -7,17 +7,20 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>PaySignal</PackageId>
-    <!--
-      The real version, not a placeholder: a consumer that vendors a packed .nupkg (the portal does)
-      asks for exactly this number, so the two must not drift.
-    -->
-    <Version>0.4.0</Version>
+    <!-- A placeholder: publish.yml packs with the version of the tag. -->
+    <Version>0.0.0</Version>
     <Authors>paysignal</Authors>
     <Description>Brings a payment provider's webhook into an ASP.NET Core app as neutral signals, and starts checkout and the customer portal from the app. Paddle and Stripe. Stores nothing.</Description>
+    <PackageTags>paysignal;payments;paddle;stripe;webhooks;aspnetcore</PackageTags>
+    <PackageProjectUrl>https://paysignal.dev</PackageProjectUrl>
     <RepositoryUrl>https://github.com/paysignal/paysignal-dotnet</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- The PDB goes inside the DLL, so a stack trace in an app's log carries PaySignal's file and line, and a
+         debugger steps into the source on GitHub through Source Link. A CI build is deterministic. -->
+    <DebugType>embedded</DebugType>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <ItemGroup>

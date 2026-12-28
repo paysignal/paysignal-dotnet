@@ -7,14 +7,19 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>PaySignal.DynamoDb</PackageId>
-    <!-- In step with PaySignal's own version: the two are packed and vendored together. -->
-    <Version>0.4.0</Version>
+    <!-- A placeholder: publish.yml packs with the version of the tag, the same as PaySignal's. -->
+    <Version>0.0.0</Version>
     <Authors>paysignal</Authors>
     <Description>Keeps PaySignal's delivery log, which its admin area lists, in a DynamoDB table. A package of its own so PaySignal itself takes no AWS dependency.</Description>
+    <PackageTags>paysignal;payments;dynamodb;aws;aspnetcore</PackageTags>
+    <PackageProjectUrl>https://paysignal.dev</PackageProjectUrl>
     <RepositoryUrl>https://github.com/paysignal/paysignal-dotnet</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- The PDB goes inside the DLL, as in PaySignal's own project. -->
+    <DebugType>embedded</DebugType>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <ItemGroup>
