@@ -481,8 +481,8 @@ internal static class AdminEndpoints
     // ── Headers ──────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// On every admin response. An app's own security headers often cover only its static site (the
-    /// portal's CloudFront ones do), not a route a library maps, so nothing else would add these.
+    /// On every admin response. An app's own security headers often cover only its static site (a CDN's
+    /// headers do), not a route a library maps, so nothing else would add these.
     /// </summary>
     private static async ValueTask<object?> SecurityHeadersFilterAsync(
         EndpointFilterInvocationContext context, EndpointFilterDelegate next)
