@@ -20,7 +20,7 @@ namespace PaySignal;
 /// <c>JsonSerializer.Deserialize&lt;PaymentSignal&gt;</c> reads it back as the right signal, so an
 /// <see cref="ISignalDispatcher"/> that queues signals can carry them as JSON, and a worker in another language reads
 /// the same JSON. Reading one back needs <c>signal</c> first, where it is written, unless the reader's options set
-/// <c>AllowOutOfOrderMetadataProperties</c> (.NET 9 and later). Serialised as its own type, such as
+/// <c>AllowOutOfOrderMetadataProperties</c>. Serialised as its own type, such as
 /// <see cref="Purchased"/>, a signal has no <c>signal</c> property and can't be read back that way.
 /// </remarks>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "signal")]

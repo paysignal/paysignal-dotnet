@@ -22,7 +22,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # The library targets net8.0 so apps on 8 or later can take it; the tests run on 10.
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
         with:
