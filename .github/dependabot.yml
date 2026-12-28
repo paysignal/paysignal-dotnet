@@ -9,6 +9,11 @@ updates:
       interval: weekly
     cooldown:
       default-days: 3
+    groups:
+      # The AWS packages share AWSSDK.Core, and two of them a major version apart fail restore (NU1107).
+      aws:
+        patterns:
+          - 'AWSSDK.*'
 
   - package-ecosystem: github-actions
     directory: /
