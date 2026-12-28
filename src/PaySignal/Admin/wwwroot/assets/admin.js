@@ -101,7 +101,7 @@ var PaySignalAdmin = (function (exports) {
      * SPDX-License-Identifier: BSD-3-Clause
      */const e=e$1(class extends i$1{constructor(t){if(super(t),t.type!==t$1.ATTRIBUTE||"class"!==t.name||t.strings?.length>2)throw Error("`classMap()` can only be used in the `class` attribute and must be the only part in the attribute.")}render(t){return " "+Object.keys(t).filter(s=>t[s]).join(" ")+" "}update(s,[i]){if(void 0===this.st){this.st=new Set,void 0!==s.strings&&(this.nt=new Set(s.strings.join(" ").split(/\s/).filter(t=>""!==t)));for(const t in i)i[t]&&!this.nt?.has(t)&&this.st.add(t);return this.render(i)}const r=s.element.classList;for(const t of this.st)t in i||(r.remove(t),this.st.delete(t));for(const t in i){const s=!!i[t];s===this.st.has(t)||this.nt?.has(t)||(s?(r.add(t),this.st.add(t)):(r.remove(t),this.st.delete(t)));}return E}});
 
-    // PaySignal's mark, the same drawing as codesense/logos/dist/paysignal-mark.svg, in its fixed gold
+    // PaySignal's mark, the same drawing as the logo's SVG file, in its fixed gold
     // whatever the theme: the mark is the one thing that says whose it is. Inlined rather than loaded by
     // URL, so it renders under a strict `default-src 'self'` policy with no img-src exception. Sized by
     // its width and height here; CSS on the svg overrides them where it sits smaller.

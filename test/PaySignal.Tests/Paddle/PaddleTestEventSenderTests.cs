@@ -12,14 +12,14 @@ public class PaddleTestEventSenderTests
 {
     private const string Secret = "pdl_ntfset_01local_secret";
 
-    private static readonly SetupCheckContext Context = new("/paysignal/webhook/paddle", "my-local.codesense.dev");
+    private static readonly SetupCheckContext Context = new("/paysignal/webhook/paddle", "app.example.com");
 
     private static JsonObject Destination(string id = "ntfset_01local", string secret = Secret) => new()
     {
         ["id"] = id,
         ["description"] = $"Destination {id}",
         ["type"] = "url",
-        ["destination"] = "https://my-local.codesense.dev/paysignal/webhook/paddle",
+        ["destination"] = "https://app.example.com/paysignal/webhook/paddle",
         ["endpoint_secret_key"] = secret,
     };
 

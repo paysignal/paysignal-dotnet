@@ -16,14 +16,14 @@ public class PaddleReconciliationCheckTests
     private const string OtherSecret = "pdl_ntfset_01pre_secret";
 
     private static readonly DateTimeOffset Now = new(2026, 9, 28, 12, 0, 0, TimeSpan.Zero);
-    private static readonly SetupCheckContext Context = new("/paysignal/webhook/paddle", "my-local.codesense.dev");
+    private static readonly SetupCheckContext Context = new("/paysignal/webhook/paddle", "app.example.com");
 
     private static JsonObject Destination(string id = "ntfset_01local", string secret = Secret) => new()
     {
         ["id"] = id,
         ["description"] = $"Destination {id}",
         ["type"] = "url",
-        ["destination"] = "https://my-local.codesense.dev/paysignal/webhook/paddle",
+        ["destination"] = "https://app.example.com/paysignal/webhook/paddle",
         ["endpoint_secret_key"] = secret,
     };
 
