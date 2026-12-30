@@ -122,6 +122,9 @@ public sealed class PaddleProvider : IPaymentProvider
         if (!string.IsNullOrWhiteSpace(_options.CheckoutUrl))
             body["checkout"] = new JsonObject { ["url"] = _options.CheckoutUrl };
 
+        if (!string.IsNullOrWhiteSpace(request.DiscountId))
+            body["discount_id"] = request.DiscountId;
+
         var data = await _api
             .SendAsync(HttpMethod.Post, "/transactions", body, "create a transaction", "transaction.write", cancellationToken)
             .ConfigureAwait(false);

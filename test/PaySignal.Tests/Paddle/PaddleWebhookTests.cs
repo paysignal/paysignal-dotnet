@@ -96,6 +96,25 @@ public class PaddleWebhookTests
         purchased.Refs.SubscriptionId.Should().BeNull("a one-off purchase has no subscription");
     }
 
+    [Fact]
+    public async Task a_purchase_names_the_discount_the_payment_had()
+    {
+        var body = PaddleTestHost.WithCheckoutSignature(
+            FirstPurchaseUnsigned.Replace("\"origin\": \"web\",", "\"origin\": \"web\", \"discount_id\": \"dsc_launch\","));
+
+        var purchased = (await PaddleTestHost.SignalFor(body)).Should().BeOfType<Purchased>().Subject;
+
+        purchased.DiscountId.Should().Be("dsc_launch");
+    }
+
+    [Fact]
+    public async Task a_purchase_without_a_discount_names_none()
+    {
+        var purchased = (await PaddleTestHost.SignalFor(FirstPurchase)).Should().BeOfType<Purchased>().Subject;
+
+        purchased.DiscountId.Should().BeNull();
+    }
+
     [Theory]
     [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web"}}""")]
     [InlineData("""{"event_type":"transaction.completed","data":{"id":"txn_1","origin":"web","custom_data":null}}""")]

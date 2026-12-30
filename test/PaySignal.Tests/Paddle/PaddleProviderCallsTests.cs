@@ -96,6 +96,39 @@ public class PaddleProviderCallsTests
     }
 
     [Fact]
+    public async Task checkout_applies_the_discount_the_app_gives_to_the_transaction()
+    {
+        var http = OkTransaction();
+
+        await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout() with { DiscountId = "dsc_launch" });
+
+        BodyOf(http.Only).GetProperty("discount_id").GetString().Should().Be("dsc_launch");
+    }
+
+    [Fact]
+    public async Task checkout_sends_no_discount_when_the_app_gives_none()
+    {
+        var http = OkTransaction();
+
+        await PaddleTestHost.Provider(http).CreateCheckoutAsync(Checkout());
+
+        BodyOf(http.Only).TryGetProperty("discount_id", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task checkout_signs_the_same_with_a_discount_as_without_one()
+    {
+        var plain = OkTransaction();
+        var discounted = OkTransaction();
+
+        await PaddleTestHost.Provider(plain).CreateCheckoutAsync(Checkout());
+        await PaddleTestHost.Provider(discounted).CreateCheckoutAsync(Checkout() with { DiscountId = "dsc_launch" });
+
+        BodyOf(discounted.Only).GetProperty("custom_data").GetProperty("signature").GetString()
+            .Should().Be(BodyOf(plain.Only).GetProperty("custom_data").GetProperty("signature").GetString());
+    }
+
+    [Fact]
     public async Task checkout_returns_the_transaction_and_the_url_paddle_supplied()
     {
         var http = Replying(HttpStatusCode.OK,

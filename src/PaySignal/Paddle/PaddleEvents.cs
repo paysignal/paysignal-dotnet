@@ -255,6 +255,7 @@ internal static class PaddleEvents
             OccurredAt: occurredAt)
         {
             PriceIds = priceIds,
+            DiscountId = transaction.TextOf("discount_id"),
         };
         whyNot = null;
         return true;

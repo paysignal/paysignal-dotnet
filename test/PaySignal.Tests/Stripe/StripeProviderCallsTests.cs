@@ -51,6 +51,26 @@ public class StripeProviderCallsTests
     }
 
     [Fact]
+    public async Task the_discount_the_app_gives_is_applied_to_the_session_as_its_coupon()
+    {
+        var http = CheckoutHttp();
+
+        await StripeTestHost.Provider(http).CreateCheckoutAsync(Request() with { DiscountId = "LAUNCH" });
+
+        http.Requests[1].Form["discounts[0][coupon]"].Should().Be("LAUNCH");
+    }
+
+    [Fact]
+    public async Task a_session_gets_no_discount_when_the_app_gives_none()
+    {
+        var http = CheckoutHttp();
+
+        await StripeTestHost.Provider(http).CreateCheckoutAsync(Request());
+
+        http.Requests[1].Form.Keys.Should().NotContain(key => key.StartsWith("discounts"));
+    }
+
+    [Fact]
     public async Task the_metadata_carries_the_subject_the_item_the_app_data_and_a_signature_over_them_and_the_price()
     {
         var http = CheckoutHttp();
