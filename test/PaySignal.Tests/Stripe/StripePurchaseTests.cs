@@ -76,6 +76,22 @@ public class StripePurchaseTests
     }
 
     [Fact]
+    public async Task a_purchase_names_the_coupon_the_session_had_as_its_discount()
+    {
+        var (outcome, _) = await DeliverAsync("checkout-session-completed-free-subscription", "get-checkout-session-free-subscription");
+
+        outcome.Signal.Should().BeOfType<Purchased>().Which.DiscountId.Should().Be("OlYk7HgQ");
+    }
+
+    [Fact]
+    public async Task a_purchase_without_a_coupon_names_no_discount()
+    {
+        var (outcome, _) = await DeliverAsync("checkout-session-completed-one-off", "get-checkout-session-one-off");
+
+        outcome.Signal.Should().BeOfType<Purchased>().Which.DiscountId.Should().BeNull();
+    }
+
+    [Fact]
     public async Task a_trial_ends_its_term_when_the_trial_does()
     {
         var (outcome, _) = await DeliverAsync("checkout-session-completed-trial", "get-checkout-session-trial");

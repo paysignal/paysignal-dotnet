@@ -200,6 +200,8 @@ internal static class StripeEvents
             OccurredAt: occurredAt)
         {
             PriceIds = priceIds,
+            // A promotion code is applied as its coupon, which Stripe names beside it.
+            DiscountId = session.ArrayOf("discounts").Select(discount => discount.IdOf("coupon")).OfType<string>().FirstOrDefault(),
         };
         whyNot = null;
         return true;

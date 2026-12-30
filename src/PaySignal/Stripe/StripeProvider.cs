@@ -149,6 +149,9 @@ public sealed class StripeProvider : IPaymentProvider
         if (mode == "payment")
             form.Add(new("customer_creation", "always"));
 
+        if (!string.IsNullOrWhiteSpace(request.DiscountId))
+            form.Add(new("discounts[0][coupon]", request.DiscountId));
+
         foreach (var (key, value) in metadata)
             form.Add(new($"metadata[{key}]", value));
 

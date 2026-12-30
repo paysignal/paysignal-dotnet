@@ -18,10 +18,18 @@ namespace PaySignal;
 /// buyer back itself.
 /// </param>
 /// <param name="CancelUrl">Where the provider sends a buyer who backs out, on providers that offer it.</param>
+/// <param name="DiscountId">
+/// The provider's id for a discount to apply: Paddle's <c>dsc_…</c>, or a Stripe coupon. Typically the one an earlier
+/// purchase had (<see cref="Purchased.DiscountId"/>), to sell the same price again at the same terms. The provider
+/// refuses a discount that is archived (Paddle), deleted (Stripe), expired or used up, and the call then throws. Not
+/// signed: a discount only lowers what the buyer pays, and <see cref="Purchased.DiscountId"/> says which one the
+/// payment had.
+/// </param>
 public sealed record CheckoutRequest(
     string PriceId,
     string Subject,
     string Item,
     IReadOnlyDictionary<string, string>? AppData = null,
     Uri? ReturnUrl = null,
-    Uri? CancelUrl = null);
+    Uri? CancelUrl = null,
+    string? DiscountId = null);

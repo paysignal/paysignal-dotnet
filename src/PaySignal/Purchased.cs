@@ -39,4 +39,12 @@ public sealed record Purchased(
     /// </summary>
     [JsonPropertyName("priceIds")]
     public IReadOnlyList<string> PriceIds { get; init; } = [];
+
+    /// <summary>
+    /// The provider's id for the discount the payment had, or null when it had none: the one the app passed to the
+    /// checkout (<see cref="CheckoutRequest.DiscountId"/>), or one the buyer entered there. An app that sells the
+    /// same price again at the same terms, as a renewal at the price paid, passes it to that checkout.
+    /// </summary>
+    [JsonPropertyName("discountId")]
+    public string? DiscountId { get; init; }
 }
